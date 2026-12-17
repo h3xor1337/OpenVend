@@ -24,6 +24,11 @@ export async function runStartupTasks(): Promise<void> {
   await migrate(getDb(), { migrationsFolder: MIGRATIONS_FOLDER });
   console.info("[startup] database migrations applied");
 
+  if (process.env.PAYPAL_SANDBOX_AUTO_SETUP === "true") {
+    const { bootstrapPaypalSandbox } = await import("@/lib/payments/paypal-bootstrap");
+    await bootstrapPaypalSandbox();
+  }
+
   let lastAnalyticsPruneMs = 0;
   const cleanupTimer = setInterval(() => {
     releaseExpiredReservations()
