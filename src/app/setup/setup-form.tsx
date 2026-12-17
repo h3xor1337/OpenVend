@@ -43,10 +43,14 @@ export function SetupForm({ currencies }: SetupFormProps) {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
+          <div className="space-y-2">
+            <Label htmlFor="setupToken">Private setup code</Label>
+            <Input id="setupToken" name="setupToken" type="password" required autoComplete="off" />
+          </div>
           <div className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="shopName">Shop name</Label>
-              <Input id="shopName" name="shopName" placeholder="Nebula Keys" required minLength={2} maxLength={80} />
+              <Input id="shopName" name="shopName" defaultValue="Hexor Services" required minLength={2} maxLength={80} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="currency">Currency</Label>
