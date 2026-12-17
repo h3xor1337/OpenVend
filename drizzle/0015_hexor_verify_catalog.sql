@@ -1,0 +1,5 @@
+DO $$ BEGIN
+IF (SELECT count(*) FROM products WHERE id IN ('sellapp-389449','sellapp-389451','sellapp-390386','sellapp-390401','sellapp-390435','sellapp-391038','sellapp-391717','sellapp-395389')) <> 8 THEN RAISE EXCEPTION 'Hexor catalog verification: expected 8 products'; END IF;
+IF (SELECT count(*) FROM product_variants WHERE id IN ('sellapp-421111','sellapp-421113','sellapp-422382','sellapp-422384','sellapp-422385','sellapp-422393','sellapp-422395','sellapp-422396','sellapp-422398','sellapp-422432','sellapp-422433','sellapp-423129','sellapp-423838','sellapp-423839','sellapp-427185','sellapp-427980','sellapp-427981')) <> 17 THEN RAISE EXCEPTION 'Hexor catalog verification: expected 17 variants'; END IF;
+IF EXISTS (SELECT 1 FROM products WHERE id IN ('sellapp-389449','sellapp-389451','sellapp-390386','sellapp-390401','sellapp-390435','sellapp-391038','sellapp-391717','sellapp-395389') AND visibility <> 'hidden') THEN RAISE EXCEPTION 'Hexor staging catalog must remain hidden'; END IF;
+END $$;
