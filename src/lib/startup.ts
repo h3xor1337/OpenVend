@@ -29,6 +29,14 @@ export async function runStartupTasks(): Promise<void> {
     await bootstrapPaypalSandbox();
   }
 
+  if (process.env.PAYPAL_SANDBOX_SMOKE_TEST === "true") {
+    // Do not block the HTTP listener: the provider will call our signed webhook.
+    setTimeout(() => {
+      void import("@/lib/payments/paypal-smoke").then(({ runPaypalSandboxSmoke }) => runPaypalSandboxSmoke())
+        .catch(() => console.warn("[paypal smoke] startup failed"));
+    }, 2000).unref();
+  }
+
   let lastAnalyticsPruneMs = 0;
   const cleanupTimer = setInterval(() => {
     releaseExpiredReservations()
