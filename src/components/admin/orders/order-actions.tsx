@@ -65,7 +65,7 @@ export function OrderActions({ orderId, status }: OrderActionsProps) {
         <Button
           size="sm"
           variant="outline"
-          onClick={() => runAction(() => resendOrderDelivery(orderId), "Delivery email sent")}
+          onClick={() => runAction(() => resendOrderDelivery(orderId), "Email accepted by provider — check inbox")}
           disabled={isPending}
         >
           <Mail className="size-4" />

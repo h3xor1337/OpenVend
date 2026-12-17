@@ -21,12 +21,12 @@ export function shopEmailProvider(shop: Shop): EmailProvider {
 }
 
 export function isEmailConfigured(shop: Shop): boolean {
-  if (shop.smtpFrom === null) {
+  if (!shop.smtpFrom?.trim()) {
     return false;
   }
   switch (shopEmailProvider(shop)) {
     case "smtp":
-      return shop.smtpHost !== null;
+      return Boolean(shop.smtpHost?.trim());
     case "resend":
       return shop.resendApiKeyEnc !== null;
     case "brevo":
@@ -72,12 +72,18 @@ async function sendViaSmtp(shop: Shop, email: OutgoingEmail, from: string): Prom
     host: shop.smtpHost,
     port: shop.smtpPort ?? DEFAULT_SMTP_PORT,
     secure: shop.smtpSecure,
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 30_000,
     auth:
       shop.smtpUser && shop.smtpPasswordEnc
         ? { user: shop.smtpUser, pass: decryptSecret(shop.smtpPasswordEnc) }
         : undefined,
   });
-  await transport.sendMail({ from, to: email.to, subject: email.subject, html: email.html, text: email.text });
+  const result = await transport.sendMail({ from, to: email.to, subject: email.subject, html: email.html, text: email.text });
+  if (result.accepted.length === 0 || result.rejected.length > 0) {
+    throw new Error("SMTP did not accept the recipient");
+  }
 }
 
 async function sendViaResend(shop: Shop, email: OutgoingEmail, from: string): Promise<void> {
@@ -86,6 +92,7 @@ async function sendViaResend(shop: Shop, email: OutgoingEmail, from: string): Pr
   }
   const response = await fetch(RESEND_API_URL, {
     method: "POST",
+    signal: AbortSignal.timeout(20_000),
     headers: {
       Authorization: `Bearer ${decryptSecret(shop.resendApiKeyEnc)}`,
       "Content-Type": "application/json",
@@ -110,6 +117,7 @@ async function sendViaBrevo(shop: Shop, email: OutgoingEmail, from: string): Pro
   const sender = parseFromAddress(from);
   const response = await fetch(BREVO_API_URL, {
     method: "POST",
+    signal: AbortSignal.timeout(20_000),
     headers: {
       "api-key": decryptSecret(shop.brevoApiKeyEnc),
       "Content-Type": "application/json",
@@ -235,10 +243,10 @@ function renderOrderEmailText(shop: Shop, order: OrderWithDeliverables): string 
   return lines.join("\n");
 }
 
-/** Sends the delivery email; silently skips when no email provider is configured. */
+/** Sends the delivery email; never reports success for an unconfigured provider. */
 export async function sendOrderDeliveredEmail(shop: Shop, order: OrderWithDeliverables): Promise<void> {
   if (!isEmailConfigured(shop)) {
-    return;
+    throw new Error("Delivery email provider is not configured");
   }
   await deliverEmail(shop, {
     to: order.email,

@@ -7,6 +7,8 @@ import { eq, and } from "drizzle-orm";
 import { schema } from "../src/lib/db";
 import { createPendingOrder, releaseExpiredReservations, getOrderByAccessToken, cancelPendingOrder } from "../src/lib/orders";
 import { paypalProvider, reconcilePaypalOrder, verifyPaypalWebhook } from "../src/lib/payments/paypal";
+import { resendDeliveryEmail } from "../src/lib/delivery";
+import { encryptSecret } from "../src/lib/crypto";
 import { applyNowPaymentsStatus } from "../src/lib/payments/nowpayments-status";
 
 async function main() {
@@ -112,6 +114,33 @@ async function main() {
     assert.equal(paid?.items[0]?.serials.length, 1);
     assert.equal(paid?.items[0]?.serviceInstructions, "Dummy redemption instructions");
     console.log("PASS PayPal signature, wrong token, wrong amount, capture, delivery and replay (mock API)");
+    assert.equal(paid?.deliveryEmailStatus, "not_configured");
+    assert.match((await resendDeliveryEmail(paypal.id)) ?? "", /Configure/);
+    assert.equal((await getOrderByAccessToken(paypal.accessToken))?.deliveryEmailAcceptedAt, null);
+    const originalProviderFetch = globalThis.fetch;
+    await db.update(schema.shops).set({ emailProvider: "resend", smtpFrom: "Hexor <orders@example.invalid>", resendApiKeyEnc: encryptSecret("dummy") }).where(eq(schema.shops.id, shop.id));
+    let emailCount = 0, failEmail = true;
+    globalThis.fetch = async (url, init) => {
+      if (String(url) !== "https://api.resend.com/emails") return originalProviderFetch(url, init);
+      emailCount++;
+      const body = JSON.parse(String(init?.body));
+      assert.deepEqual(body.to, ["dummy@example.invalid"]);
+      assert.match(body.subject, /Your order #/);
+      assert.match(body.text, /DUMMY-/);
+      assert.match(body.text, /Dummy redemption instructions/);
+      assert.match(body.text, /https:\/\/example.invalid\/order\//);
+      return failEmail ? Response.json({ message: "mock failure" }, { status: 503 }) : Response.json({ id: "mock-email" });
+    };
+    assert.match((await resendDeliveryEmail(paypal.id)) ?? "", /Sending failed/);
+    assert.equal((await getOrderByAccessToken(paypal.accessToken))?.deliveryEmailStatus, "failed");
+    failEmail = false;
+    assert.equal(await resendDeliveryEmail(paypal.id), null);
+    const emailAccepted = await getOrderByAccessToken(paypal.accessToken);
+    assert.equal(emailAccepted?.deliveryEmailStatus, "accepted");
+    assert(emailAccepted?.deliveryEmailAcceptedAt);
+    assert.equal(emailCount, 2);
+    await reconcilePaypalOrder("PAYPAL1", false);
+    assert.equal(emailCount, 2);
     const crypto = await order("nowpayments", "CRYPTO1");
     const meta = { paymentId: "CRYPTO1", actuallyPaid: "10.000001", payCurrency: "usdcbsc", priceAmount: "10.00", priceCurrency: "usd" };
     await applyNowPaymentsStatus(crypto.id, "finished", { ...meta, paymentId: "OTHER" });
@@ -120,6 +149,9 @@ async function main() {
     await applyNowPaymentsStatus(crypto.id, "partially_paid", meta);
     const cryptoPaid = await getOrderByAccessToken(crypto.accessToken);
     assert.equal(cryptoPaid?.status, "delivered");
+    assert.equal(cryptoPaid?.deliveryEmailStatus, "accepted");
+    assert.equal(emailCount, 3);
+    console.log("PASS missing provider, failed send, admin resend, automatic email, and payment replay (mock email)");
     assert.equal(cryptoPaid?.items[0]?.serials.length, 1);
     assert.notEqual(cryptoPaid?.items[0]?.serials[0], paid?.items[0]?.serials[0]);
     console.log("PASS crypto payment binding, delivery, duplicate/reordered status");

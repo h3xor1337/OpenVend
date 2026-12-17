@@ -1,15 +1,16 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, lt, ne, or } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
 import { sendDiscordSaleNotification } from "@/lib/discord";
-import { sendOrderDeliveredEmail } from "@/lib/email";
+import { isEmailConfigured, sendOrderDeliveredEmail } from "@/lib/email";
 import {
   finalizeOrderPaid,
   getOrderByAccessToken,
   type FinalizeOptions,
   type FinalizeOutcome,
+  type OrderWithDeliverables,
 } from "@/lib/orders";
-import { getShop } from "@/lib/shop";
+import { getShop, type Shop } from "@/lib/shop";
 
 /**
  * Called when a payment provider confirms payment: assigns stock, then sends
@@ -37,7 +38,7 @@ export async function handleOrderPaid(
 
   const needsReview = finalizeResult.outcome === "requires_review";
   const notificationResults = await Promise.allSettled([
-    needsReview ? Promise.resolve() : sendOrderDeliveredEmail(shop, fullOrder),
+    needsReview ? Promise.resolve() : attemptDeliveryEmail(shop, fullOrder),
     sendDiscordSaleNotification(shop, fullOrder, needsReview),
   ]);
   for (const notificationResult of notificationResults) {
@@ -47,6 +48,43 @@ export async function handleOrderPaid(
   }
 
   return finalizeResult.outcome;
+}
+
+/**
+ * Persist provider acceptance separately from order delivery. Claim before network I/O
+ * so concurrent admin resends cannot send twice. An interrupted attempt can be retried
+ * manually after two minutes; acceptance is not proof of inbox delivery.
+ */
+async function attemptDeliveryEmail(shop: Shop, order: OrderWithDeliverables): Promise<string | null> {
+  const db = getDb();
+  const now = new Date();
+  const claimed = await db.update(schema.orders)
+    .set({ deliveryEmailStatus: "sending", deliveryEmailAttemptedAt: now })
+    .where(and(
+      eq(schema.orders.id, order.id),
+      inArray(schema.orders.status, ["delivered", "refunded"]),
+      or(ne(schema.orders.deliveryEmailStatus, "sending"),
+        lt(schema.orders.deliveryEmailAttemptedAt, new Date(now.getTime() - 120_000))),
+    ))
+    .returning({ id: schema.orders.id });
+  if (claimed.length === 0) return "Email is already being sent; try again shortly";
+
+  const configured = isEmailConfigured(shop);
+  let status = configured ? "failed" : "not_configured";
+  if (configured) {
+    try {
+      await sendOrderDeliveredEmail(shop, order);
+      status = "accepted";
+    } catch {
+      console.warn("[delivery] email provider failed", { orderNumber: order.orderNumber });
+    }
+  }
+  await db.update(schema.orders)
+    .set({ deliveryEmailStatus: status, ...(status === "accepted" ? { deliveryEmailAcceptedAt: new Date() } : {}) })
+    .where(and(eq(schema.orders.id, order.id), eq(schema.orders.deliveryEmailAttemptedAt, now)));
+  if (status === "accepted") return null;
+  if (!configured) return "Configure a delivery email provider in Settings first";
+  return "Sending failed — check the email provider settings and retry";
 }
 
 /** Re-sends the delivery email for an already-delivered order (admin action). */
@@ -72,10 +110,9 @@ export async function resendDeliveryEmail(orderId: string): Promise<string | nul
     return "Order not found";
   }
   try {
-    await sendOrderDeliveredEmail(shop, fullOrder);
-    return null;
-  } catch (emailError) {
-    console.error("[delivery] resend failed", emailError);
-    return "Sending failed — check the SMTP settings";
+    return await attemptDeliveryEmail(shop, fullOrder);
+  } catch {
+    console.error("[delivery] resend failed");
+    return "Sending failed — check the email provider settings";
   }
 }

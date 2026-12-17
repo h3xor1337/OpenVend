@@ -20,6 +20,7 @@ function revalidateOrder(orderId: string): void {
 export async function resendOrderDelivery(orderId: string): Promise<ActionResult> {
   await requireAdminSession();
   const failureMessage = await resendDeliveryEmail(orderId);
+  revalidateOrder(orderId);
   return failureMessage === null ? ACTION_OK : actionError(failureMessage);
 }
 

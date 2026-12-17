@@ -189,6 +189,21 @@ export default async function AdminOrderDetailPage({ params }: PageProps<"/admin
             </Badge>
           </div>
 
+          {showDeliverables ? (
+            <div className="rounded-lg border p-3 text-sm">
+              <p className="font-medium">Delivery email: {{
+                not_attempted: "Not attempted",
+                not_configured: "Provider not configured",
+                sending: "Sending / awaiting result",
+                failed: "Failed — retry using Resend email",
+                accepted: "Accepted by provider",
+              }[order.deliveryEmailStatus] ?? "Unknown"}</p>
+              {order.deliveryEmailAcceptedAt ? (
+                <p className="text-muted-foreground">Last accepted: {formatTimestamp(order.deliveryEmailAcceptedAt)} (inbox receipt not guaranteed)</p>
+              ) : null}
+            </div>
+          ) : null}
+
           {order.status === "requires_review" && order.reviewReason ? (
             <div className="flex items-start gap-3 rounded-lg border border-orange-500/40 bg-orange-500/10 p-3">
               <TriangleAlert className="mt-0.5 size-4 shrink-0 text-orange-500" />

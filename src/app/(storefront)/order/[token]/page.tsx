@@ -98,7 +98,9 @@ function statusHero(order: OrderWithDeliverables): StatusHero {
         icon: CheckCircle2,
         iconClass: "bg-green-500/10 text-green-500",
         heading: "Payment confirmed — here are your items",
-        body: "A copy has also been emailed to you. Keep this link private — it is your receipt and delivery page.",
+        body: order.deliveryEmailAcceptedAt
+          ? "A copy was sent to your email provider. Check your inbox and spam folder. Keep this receipt link private."
+          : "Keep this link private — it is your receipt and delivery page. Your email delivery has not been confirmed.",
         stepIndex: 2,
       };
     case "requires_review":
