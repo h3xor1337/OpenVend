@@ -30,6 +30,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 # Migrations run automatically at boot (src/instrumentation.ts).
 COPY --from=builder --chown=nextjs:nodejs /app/drizzle ./drizzle
 RUN mkdir -p /app/data && chown nextjs:nodejs /app/data
-USER nextjs
+RUN apk add --no-cache su-exec
+# Railway mounts the volume after image build; initialize permissions at runtime.
 EXPOSE 3000
-CMD ["node", "server.js"]
+CMD ["sh", "-ec", "mkdir -p /app/data/uploads && chown nextjs:nodejs /app/data /app/data/uploads && exec su-exec nextjs:nodejs node server.js"]
