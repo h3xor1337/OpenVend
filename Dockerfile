@@ -32,5 +32,4 @@ COPY --from=builder --chown=nextjs:nodejs /app/drizzle ./drizzle
 RUN mkdir -p /app/data && chown nextjs:nodejs /app/data
 USER nextjs
 EXPOSE 3000
-VOLUME ["/app/data"]
 CMD ["node", "server.js"]
