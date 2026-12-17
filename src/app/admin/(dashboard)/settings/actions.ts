@@ -141,20 +141,11 @@ export async function updatePaymentSettings(
 
   const stripeEnabled = formData.get("stripeEnabled") === "on";
   const nowpaymentsEnabled = formData.get("nowpaymentsEnabled") === "on";
-  const paypalffEnabled = formData.get("paypalffEnabled") === "on";
+  const paypalffEnabled = false;
   const newStripeSecretKey = optionalSecret(formData, "stripeSecretKey");
   const newStripeWebhookSecret = optionalSecret(formData, "stripeWebhookSecret");
   const newNowpaymentsApiKey = optionalSecret(formData, "nowpaymentsApiKey");
   const newNowpaymentsIpnSecret = optionalSecret(formData, "nowpaymentsIpnSecret");
-
-  const rawPaypalEmail = formData.get("paypalEmail");
-  const paypalEmail = typeof rawPaypalEmail === "string" ? rawPaypalEmail.trim() : "";
-  if (paypalEmail.length > 0 && !z.string().email().safeParse(paypalEmail).success) {
-    return actionError("Enter a valid PayPal e-mail address");
-  }
-  if (paypalffEnabled && paypalEmail.length === 0) {
-    return actionError("Add your PayPal e-mail address before enabling PayPal F&F");
-  }
 
   const rawPublishableKey = formData.get("stripePublishableKey");
   const publishableKey = typeof rawPublishableKey === "string" ? rawPublishableKey.trim() : "";
@@ -180,7 +171,7 @@ export async function updatePaymentSettings(
       stripeEnabled,
       nowpaymentsEnabled,
       paypalffEnabled,
-      paypalEmail: paypalEmail.length > 0 ? paypalEmail : null,
+      
       stripePublishableKey: publishableKey.length > 0 ? publishableKey : null,
       ...(newStripeSecretKey !== null ? { stripeSecretKeyEnc: encryptSecret(newStripeSecretKey) } : {}),
       ...(newStripeWebhookSecret !== null

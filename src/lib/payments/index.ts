@@ -9,9 +9,11 @@ import {
   type PaymentProvider,
   type PaymentProviderId,
 } from "./provider";
+import { paypalProvider, paypalSandboxEnabled } from "./paypal";
 import { stripeProvider } from "./stripe";
 
 const PROVIDERS: Record<HostedPaymentProviderId, PaymentProvider> = {
+  paypal: paypalProvider,
   stripe: stripeProvider,
   nowpayments: nowPaymentsProvider,
 };
@@ -19,14 +21,11 @@ const PROVIDERS: Record<HostedPaymentProviderId, PaymentProvider> = {
 /** Providers the shop has switched on and fully configured. */
 export function enabledProviderIds(shop: Shop): PaymentProviderId[] {
   const enabled: PaymentProviderId[] = [];
-  if (shop.stripeEnabled && shop.stripeSecretKeyEnc) {
-    enabled.push("stripe");
-  }
-  if (shop.nowpaymentsEnabled && shop.nowpaymentsApiKeyEnc) {
+  if (process.env.NOWPAYMENTS_SANDBOX_ENABLED === "true" && shop.nowpaymentsEnabled && shop.nowpaymentsApiKeyEnc && shop.nowpaymentsIpnSecretEnc) {
     enabled.push("nowpayments");
   }
-  if (shop.paypalffEnabled && shop.paypalEmail) {
-    enabled.push("paypalff");
+  if (shop.currency === "USD" && paypalSandboxEnabled()) {
+    enabled.push("paypal");
   }
   return enabled;
 }

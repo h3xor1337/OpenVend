@@ -28,6 +28,7 @@ const CENTS_PER_UNIT = 100;
 const PAYMENT_METHOD_LABELS: Record<string, string> = {
   stripe: "Stripe",
   nowpayments: "NOWPayments (crypto)",
+  paypal: "PayPal (Sandbox)",
   paypalff: "PayPal (F&F)",
   free: "Free (coupon)",
   manual: "Manual",

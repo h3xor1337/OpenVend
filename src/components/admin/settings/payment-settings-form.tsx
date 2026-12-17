@@ -1,6 +1,6 @@
 "use client";
 
-import { Bitcoin, CreditCard, HandCoins } from "lucide-react";
+import { Bitcoin, CreditCard } from "lucide-react";
 import Image from "next/image";
 
 import { updatePaymentSettings } from "@/app/admin/(dashboard)/settings/actions";
@@ -220,7 +220,7 @@ export function PaymentSettingsForm(props: PaymentSettingsFormProps) {
             iconSrc="/nowpaymentslogo.png"
             iconFill
             iconClass="bg-amber-500/10 text-amber-400"
-            title="NOWPayments"
+            title="NOWPayments (sandbox only)"
             description="Crypto payments — BTC, ETH, LTC, SOL and 200+ other coins."
             switchName="nowpaymentsEnabled"
             defaultEnabled={props.nowpaymentsEnabled}
@@ -247,34 +247,13 @@ export function PaymentSettingsForm(props: PaymentSettingsFormProps) {
             />
           </ProviderBlock>
 
-          <ProviderBlock
-            icon={HandCoins}
-            iconSrc="/PayPal_Symbol_0.svg"
-            iconClass="bg-[#0070ba]/10"
-            title="PayPal Friends & Family"
-            description="Manual transfers — buyers send to your PayPal address, you confirm each order by hand."
-            switchName="paypalffEnabled"
-            defaultEnabled={props.paypalffEnabled}
-            isConfigured={props.paypalEmail.length > 0}
-          >
-            <div className="space-y-2">
-              <Label htmlFor="paypal-email">PayPal e-mail address</Label>
-              <Input
-                id="paypal-email"
-                name="paypalEmail"
-                type="email"
-                defaultValue={props.paypalEmail}
-                placeholder="you@example.com"
-                autoComplete="off"
-              />
-              <p className="text-xs text-muted-foreground">
-                Shown to buyers at checkout with instructions to send as Friends &amp; Family with no
-                note. Orders stay pending (stock held for 24h) until you press{" "}
-                <span className="font-medium">Mark paid &amp; deliver</span> on the order. No fees, no
-                webhooks — but also no automation, so check incoming payments carefully.
-              </p>
-            </div>
-          </ProviderBlock>
+          <div className="space-y-2 rounded-lg border p-4">
+            <p className="font-medium">PayPal Goods &amp; Services (sandbox)</p>
+            <p className="text-sm text-muted-foreground">
+              Configured through private Railway environment variables. New Friends &amp; Family
+              checkouts are disabled. Sandbox test payments never use real funds.
+            </p>
+          </div>
         </CardContent>
         <CardFooter>
           <Button type="submit" disabled={isPending}>

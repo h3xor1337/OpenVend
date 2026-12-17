@@ -13,7 +13,9 @@ import {
   type PaymentProvider,
 } from "./provider";
 
-const NOWPAYMENTS_API_BASE = "https://api.nowpayments.io/v1";
+import { isHexorCryptoCoin } from "./crypto-coins";
+
+const NOWPAYMENTS_API_BASE = "https://api-sandbox.nowpayments.io/v1";
 const CENTS_PER_UNIT = 100;
 const MERCHANT_COINS_CACHE_MS = 10 * 60 * 1000;
 
@@ -24,7 +26,7 @@ interface NowPaymentsInvoiceResponse {
 }
 
 function nowPaymentsApiKey(shop: Shop): string {
-  if (!shop.nowpaymentsApiKeyEnc) {
+  if (process.env.NOWPAYMENTS_SANDBOX_ENABLED !== "true" || !shop.nowpaymentsApiKeyEnc) {
     throw new PaymentError("NOWPayments is not configured");
   }
   return decryptSecret(shop.nowpaymentsApiKeyEnc);
@@ -46,7 +48,7 @@ export async function listMerchantCoins(shop: Shop): Promise<string[]> {
       `NOWPayments coin list failed: ${payload.message ?? `status ${response.status}`}`,
     );
   }
-  const coins = payload.selectedCurrencies.map((coin) => coin.toLowerCase());
+  const coins = payload.selectedCurrencies.map((coin) => coin.toLowerCase()).filter(isHexorCryptoCoin);
   merchantCoinsCache = { fetchedAtMs: Date.now(), coins };
   return coins;
 }
@@ -100,6 +102,9 @@ export async function createCryptoPayment(
   payCurrency: string,
 ): Promise<CryptoPaymentSession> {
   const apiKey = nowPaymentsApiKey(shop);
+  if (!isHexorCryptoCoin(payCurrency) || !(await listMerchantCoins(shop)).includes(payCurrency)) {
+    throw new PaymentError("This sandbox asset/network is not available");
+  }
 
   const paymentResponse = await fetch(`${NOWPAYMENTS_API_BASE}/payment`, {
     method: "POST",
@@ -108,6 +113,7 @@ export async function createCryptoPayment(
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
+      case: "success",
       price_amount: input.totalCents / CENTS_PER_UNIT,
       price_currency: input.currency.toLowerCase(),
       pay_currency: payCurrency.toLowerCase(),
@@ -123,7 +129,7 @@ export async function createCryptoPayment(
     payment.payment_id === undefined ||
     !payment.pay_address ||
     payment.pay_amount === undefined ||
-    !payment.pay_currency
+    payment.pay_currency?.toLowerCase() !== payCurrency
   ) {
     throw paymentCreationError(payment, paymentResponse.status);
   }
@@ -134,7 +140,7 @@ export async function createCryptoPayment(
     instructions: {
       payAddress: payment.pay_address,
       payAmount: String(payment.pay_amount),
-      payCurrency: payment.pay_currency.toLowerCase(),
+      payCurrency,
       network: payment.network ?? null,
       payinExtraId:
         payment.payin_extra_id === null || payment.payin_extra_id === undefined

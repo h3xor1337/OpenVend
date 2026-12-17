@@ -1,13 +1,11 @@
-import { and, desc, eq } from "drizzle-orm";
-
+import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { handleOrderPaid } from "@/lib/delivery";
 import { cancelPendingOrder, markOrderRequiresReview } from "@/lib/orders";
-
-const CENTS_PER_UNIT = 100;
+import { cryptoSettlementMatches } from "./settlement";
+import { isHexorCryptoCoin } from "./crypto-coins";
 
 export interface NowPaymentsStatusMeta {
-  /** NOWPayments payment id; must match the payment we created for the order. */
   paymentId?: string | null;
   actuallyPaid?: string | null;
   payCurrency?: string | null;
@@ -15,87 +13,36 @@ export interface NowPaymentsStatusMeta {
   priceCurrency?: string | null;
 }
 
-/**
- * Applies a NOWPayments payment status to the order — shared by the IPN
- * webhook and the order-page polling fallback, so both paths transition orders
- * identically (delivery, manual review on underpayment, cancellation).
- *
- * Beyond the HMAC signature (verified by the caller), this binds the event to
- * the payment record we created and cross-checks the charged amount before
- * anything is delivered.
- */
+/** Both signed IPN and authenticated polling must bind the exact payment and quote. */
 export async function applyNowPaymentsStatus(
-  orderId: string,
-  paymentStatus: string,
-  meta: NowPaymentsStatusMeta = {},
+  orderId: string, paymentStatus: string, meta: NowPaymentsStatusMeta = {},
 ): Promise<void> {
+  if (process.env.NOWPAYMENTS_SANDBOX_ENABLED !== "true" || !meta.paymentId) return;
   const db = getDb();
-  const paymentRows = await db
-    .select()
-    .from(schema.payments)
-    .where(and(eq(schema.payments.provider, "nowpayments"), eq(schema.payments.orderId, orderId)))
-    .orderBy(desc(schema.payments.createdAt))
-    .limit(1);
-  const payment = paymentRows[0];
-  if (!payment) {
-    console.warn(`[nowpayments] no payment record for order ${orderId} — ignoring status update`);
-    return;
+  const rows = await db.select().from(schema.payments).where(and(
+    eq(schema.payments.provider, "nowpayments"), eq(schema.payments.orderId, orderId),
+    eq(schema.payments.externalId, meta.paymentId))).limit(2);
+  if (rows.length !== 1) return;
+  const payment = rows[0]!;
+  const order = await db.query.orders.findFirst({ where: eq(schema.orders.id, orderId) });
+  if (!order || order.paymentProvider !== "nowpayments" || order.shopId !== payment.shopId ||
+    payment.amountCents !== order.totalCents || payment.currency !== order.currency ||
+    ["delivered", "refunded", "requires_review"].includes(order.status)) return;
+  const quote = payment.providerData;
+  if (paymentStatus === "finished") {
+    if (!quote || !isHexorCryptoCoin(quote.payCurrency) ||
+      !cryptoSettlementMatches({ amountCents: payment.amountCents, currency: payment.currency,
+        payCurrency: quote.payCurrency, payAmount: quote.payAmount }, meta)) {
+      await markOrderRequiresReview(orderId, "Crypto settlement did not match the stored amount, asset and network.");
+      return;
+    }
+    await handleOrderPaid(orderId, "nowpayments");
+  } else if (paymentStatus === "partially_paid") {
+    await markOrderRequiresReview(orderId, "Crypto payment is incomplete; merchant review required.");
+  } else if (paymentStatus === "failed" || paymentStatus === "refunded" || paymentStatus === "expired") {
+    await cancelPendingOrder(orderId, paymentStatus === "expired" ? "expired" : "cancelled");
   }
-  if (meta.paymentId && payment.externalId !== meta.paymentId) {
-    console.warn(
-      `[nowpayments] payment ${meta.paymentId} is not bound to order ${orderId} — ignoring status update`,
-    );
-    return;
-  }
-
-  await db
-    .update(schema.payments)
-    .set({ status: paymentStatus, updatedAt: new Date() })
-    .where(eq(schema.payments.id, payment.id));
-
-  switch (paymentStatus) {
-    case "finished": {
-      // The price the payment was quoted at must match what the order charges.
-      const quotedCents =
-        meta.priceAmount === null || meta.priceAmount === undefined
-          ? null
-          : Math.round(Number.parseFloat(meta.priceAmount) * CENTS_PER_UNIT);
-      const amountMatches = quotedCents === null || quotedCents === payment.amountCents;
-      const currencyMatches =
-        !meta.priceCurrency || meta.priceCurrency.toLowerCase() === payment.currency.toLowerCase();
-      if (!amountMatches || !currencyMatches) {
-        await markOrderRequiresReview(
-          orderId,
-          `Crypto amount mismatch: payment quoted ${meta.priceAmount ?? "?"} ${(meta.priceCurrency ?? "?").toUpperCase()}, ` +
-            `expected ${payment.amountCents / CENTS_PER_UNIT} ${payment.currency.toUpperCase()}.`,
-        );
-        console.warn(`[nowpayments] order ${orderId} flagged for review: amount mismatch`);
-        break;
-      }
-      const outcome = await handleOrderPaid(orderId, "nowpayments");
-      console.info(`[nowpayments] order ${orderId} finalize outcome: ${outcome}`);
-      break;
-    }
-    case "partially_paid": {
-      const paidAmount = meta.actuallyPaid ?? "an unknown amount";
-      const payCurrency = meta.payCurrency ?? "";
-      await markOrderRequiresReview(
-        orderId,
-        `Crypto underpayment: received ${paidAmount} ${payCurrency.toUpperCase()}`.trim() +
-          ` of ${meta.priceAmount ?? "?"} ${(meta.priceCurrency ?? "").toUpperCase()}`.trimEnd(),
-      );
-      break;
-    }
-    case "failed":
-    case "refunded": {
-      await cancelPendingOrder(orderId, "cancelled");
-      break;
-    }
-    case "expired": {
-      await cancelPendingOrder(orderId, "expired");
-      break;
-    }
-    default:
-      break;
-  }
+  // Avoid overwriting a completed payment with a stale event arriving concurrently.
+  await db.update(schema.payments).set({ status: paymentStatus, updatedAt: new Date() })
+    .where(and(eq(schema.payments.id, payment.id), eq(schema.payments.status, payment.status)));
 }

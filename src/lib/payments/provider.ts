@@ -1,6 +1,6 @@
 import type { Shop } from "@/lib/shop";
 
-export type PaymentProviderId = "stripe" | "nowpayments" | "paypalff";
+export type PaymentProviderId = "stripe" | "nowpayments" | "paypal" | "paypalff";
 
 /** Providers that talk to an external API; `paypalff` is manual and has no client. */
 export type HostedPaymentProviderId = Exclude<PaymentProviderId, "paypalff">;
@@ -8,6 +8,7 @@ export type HostedPaymentProviderId = Exclude<PaymentProviderId, "paypalff">;
 export const PAYMENT_PROVIDER_LABELS: Record<PaymentProviderId, string> = {
   stripe: "Card (Stripe)",
   nowpayments: "Crypto (NOWPayments)",
+  paypal: "PayPal (Sandbox)",
   paypalff: "PayPal (Friends & Family)",
 };
 

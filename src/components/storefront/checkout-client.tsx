@@ -38,7 +38,7 @@ const TURNSTILE_SCRIPT_URL = "https://challenges.cloudflare.com/turnstile/v0/api
 const THUMB_SIZE_PX = 48;
 const LOGO_SIZE_PX = 32;
 
-type ProviderId = "stripe" | "nowpayments" | "paypalff";
+type ProviderId = "stripe" | "nowpayments" | "paypal" | "paypalff";
 
 interface ProviderOption {
   id: ProviderId;
@@ -56,7 +56,7 @@ const PROVIDER_OPTIONS: readonly ProviderOption[] = [
   {
     id: "nowpayments",
     label: "Crypto",
-    hint: "BTC, ETH, LTC & 200+ coins",
+    hint: "USDT (ERC-20) or USDC (BEP-20) — sandbox",
     icon: Bitcoin,
     iconSrc: "/nowpaymentslogo.png",
     iconFill: true,
@@ -72,9 +72,9 @@ const PROVIDER_OPTIONS: readonly ProviderOption[] = [
     iconClass: "bg-[#6772e5]/10",
   },
   {
-    id: "paypalff",
+    id: "paypal",
     label: "PayPal",
-    hint: "Friends & Family — confirmed manually",
+    hint: "Goods & Services — sandbox only",
     icon: HandCoins,
     iconSrc: "/PayPal_Symbol_0.svg",
     iconFill: false,

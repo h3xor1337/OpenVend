@@ -38,11 +38,17 @@ const COIN_INFO: Record<string, CryptoCoinInfo> = {
   usdc: { label: "USD Coin", network: "ERC-20" },
   usdcsol: { label: "USD Coin", network: "Solana" },
   usdcmatic: { label: "USD Coin", network: "Polygon" },
-  usdcbsc: { label: "USD Coin", network: "BSC" },
+  usdcbsc: { label: "USD Coin", network: "BEP-20 (BSC)" },
   dai: { label: "DAI", network: "ERC-20" },
 };
 
 /** Checkout shows these first (when the merchant account supports them). */
+export const HEXOR_CRYPTO_COINS = ["usdterc20", "usdcbsc"] as const;
+
+export function isHexorCryptoCoin(code: string): boolean {
+  return (HEXOR_CRYPTO_COINS as readonly string[]).includes(code);
+}
+
 export const POPULAR_COIN_ORDER = [
   "btc",
   "eth",

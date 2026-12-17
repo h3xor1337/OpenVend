@@ -161,10 +161,14 @@ export async function releaseExpiredReservations(): Promise<number> {
       .set({ status: "expired", updatedAt: new Date() })
       .where(and(eq(schema.orders.status, "pending"), lt(schema.orders.reservationExpiresAt, new Date())))
       .returning({ id: schema.orders.id });
-    await releaseReservedStockForOrders(
-      tx,
-      expiredRows.map((row) => row.id),
-    );
+    // Review is preserved for the merchant, but a failed/partial settlement
+    // must not reserve sellable stock indefinitely.
+    const reviewRows = await tx
+      .update(schema.orders)
+      .set({ reservationExpiresAt: null, updatedAt: new Date() })
+      .where(and(eq(schema.orders.status, "requires_review"), lt(schema.orders.reservationExpiresAt, new Date())))
+      .returning({ id: schema.orders.id });
+    await releaseReservedStockForOrders(tx, [...expiredRows, ...reviewRows].map((row) => row.id));
     return expiredRows.length;
   });
 }
@@ -306,7 +310,7 @@ export async function markOrderRequiresReview(orderId: string, reason: string): 
   await getDb()
     .update(schema.orders)
     .set({ status: "requires_review", reviewReason: reason, updatedAt: new Date() })
-    .where(eq(schema.orders.id, orderId));
+    .where(and(eq(schema.orders.id, orderId), inArray(schema.orders.status, ["pending", "expired", "cancelled"])));
 }
 
 export interface OrderItemDeliverableFile {

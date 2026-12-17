@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { getDb, schema } from "@/lib/db";
-import { verifyNowPaymentsSignature } from "@/lib/payments/nowpayments";
+import { getDb } from "@/lib/db";
+import { fetchCryptoPaymentStatus, verifyNowPaymentsSignature } from "@/lib/payments/nowpayments";
 import { applyNowPaymentsStatus } from "@/lib/payments/nowpayments-status";
 import { getShop } from "@/lib/shop";
 
@@ -18,7 +18,7 @@ const ipnPayloadSchema = z.looseObject({
 
 export async function POST(request: Request): Promise<Response> {
   const shop = await getShop();
-  if (!shop || !shop.nowpaymentsIpnSecretEnc) {
+  if (process.env.NOWPAYMENTS_SANDBOX_ENABLED !== "true" || !shop || !shop.nowpaymentsIpnSecretEnc) {
     return Response.json({ error: "NOWPayments is not configured" }, { status: 503 });
   }
 
@@ -36,24 +36,18 @@ export async function POST(request: Request): Promise<Response> {
   const ipn = parsed.data;
   const orderId = ipn.order_id ?? null;
 
-  await getDb().insert(schema.paymentEvents).values({
-    orderId,
-    provider: "nowpayments",
-    eventType: ipn.payment_status,
-    payload: JSON.parse(rawBody),
+  const paymentId = ipn.payment_id == null ? null : String(ipn.payment_id);
+  if (!orderId || !paymentId) return Response.json({ received: true });
+  // Query the provider after signature verification rather than trusting stale IPN status.
+  const payment = await getDb().query.payments.findFirst({
+    where: (p, { and, eq }) => and(eq(p.provider, "nowpayments"), eq(p.orderId, orderId), eq(p.externalId, paymentId)),
   });
-
-  if (orderId === null) {
+  if (!payment) return Response.json({ received: true });
+  try {
+    const remote = await fetchCryptoPaymentStatus(shop, paymentId);
+    await applyNowPaymentsStatus(orderId, remote.status, { ...remote, paymentId });
     return Response.json({ received: true });
+  } catch {
+    return Response.json({ error: "Reconciliation failed; retry" }, { status: 503 });
   }
-
-  await applyNowPaymentsStatus(orderId, ipn.payment_status, {
-    paymentId: ipn.payment_id === null || ipn.payment_id === undefined ? null : String(ipn.payment_id),
-    actuallyPaid: ipn.actually_paid === null || ipn.actually_paid === undefined ? null : String(ipn.actually_paid),
-    payCurrency: ipn.pay_currency ?? null,
-    priceAmount: ipn.price_amount === null || ipn.price_amount === undefined ? null : String(ipn.price_amount),
-    priceCurrency: ipn.price_currency ?? null,
-  });
-
-  return Response.json({ received: true });
 }

@@ -15,7 +15,7 @@ import {
   type OrderRow,
 } from "@/lib/orders";
 import { createProviderCheckout, enabledProviderIds } from "@/lib/payments";
-import { coinInfo, coinTicker, POPULAR_COIN_ORDER } from "@/lib/payments/crypto-coins";
+import { coinInfo, coinTicker, isHexorCryptoCoin, POPULAR_COIN_ORDER } from "@/lib/payments/crypto-coins";
 import { createCryptoPayment, listMerchantCoins } from "@/lib/payments/nowpayments";
 import { orderUrl, PaymentError } from "@/lib/payments/provider";
 import { createEmbeddedStripeCheckout } from "@/lib/payments/stripe";
@@ -34,14 +34,11 @@ const checkoutSchema = z.object({
   quantity: z.coerce.number().int().min(1).max(MAX_QUANTITY_PER_ORDER),
   email: z.string().trim().email("Enter a valid email address").max(255),
   couponCode: z.string().trim().max(64).default(""),
-  provider: z.enum(["stripe", "nowpayments", "paypalff"]).nullable().default(null),
+  provider: z.enum(["stripe", "nowpayments", "paypal"]).nullable().default(null),
   /** Coin ticker for crypto checkouts, e.g. "btc" or "usdttrc20". */
   payCurrency: z.string().trim().toLowerCase().max(32).nullable().default(null),
   turnstileToken: z.string().nullable().default(null),
 });
-
-/** Manual transfers are confirmed by a human — hold the stock much longer than card/crypto. */
-const MANUAL_PAYMENT_RESERVATION_MS = 24 * 60 * 60 * 1000;
 
 export interface EmbeddedStripePayment {
   clientSecret: string;
@@ -192,7 +189,7 @@ export async function startCheckout(rawInput: unknown): Promise<StartCheckoutRes
     if (!enabledProviderIds(shop).includes(input.provider)) {
       return checkoutFailure("This payment method is not available.");
     }
-    if (input.provider === "nowpayments" && input.payCurrency === null) {
+    if (input.provider === "nowpayments" && (input.payCurrency === null || !isHexorCryptoCoin(input.payCurrency))) {
       return checkoutFailure("Choose a cryptocurrency to pay with.");
     }
   }
@@ -213,7 +210,6 @@ export async function startCheckout(rawInput: unknown): Promise<StartCheckoutRes
       context,
       coupon,
       discountCents,
-      ...(input.provider === "paypalff" ? { reservationTtlMs: MANUAL_PAYMENT_RESERVATION_MS } : {}),
     });
   } catch (orderError) {
     if (orderError instanceof CheckoutError) {
@@ -270,12 +266,6 @@ export async function startCheckout(rawInput: unknown): Promise<StartCheckoutRes
       externalId = cryptoSession.externalId;
       initialStatus = cryptoSession.status;
       providerData = cryptoSession.instructions;
-      checkoutOutcome = { redirectUrl: orderPageUrl, embeddedStripe: null };
-    } else if (input.provider === "paypalff") {
-      // Manual method: no external session. The order page shows the shop's
-      // PayPal address; the owner confirms the transfer by hand in the admin.
-      externalId = `manual-${order.id}`;
-      initialStatus = "awaiting_transfer";
       checkoutOutcome = { redirectUrl: orderPageUrl, embeddedStripe: null };
     } else {
       const hostedSession = await createProviderCheckout(shop, input.provider, sessionInput);
