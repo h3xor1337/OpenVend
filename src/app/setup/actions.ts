@@ -20,6 +20,10 @@ export interface SetupFormState {
 }
 
 export async function completeSetup(_previous: SetupFormState, formData: FormData): Promise<SetupFormState> {
+  const token = process.env.SETUP_TOKEN;
+  if (!token || formData.get("setupToken") !== token) {
+    return { error: "Invalid setup authorization." };
+  }
   const parsed = setupSchema.safeParse({
     shopName: formData.get("shopName"),
     currency: formData.get("currency"),
