@@ -92,6 +92,13 @@
       "when": 1786140914545,
       "tag": "0012_auth_two_factor_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1786140914546,
+      "tag": "0013_hexor_staging_catalog",
+      "breakpoints": true
     }
   ]
 }
