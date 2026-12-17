@@ -29,6 +29,13 @@ export async function runStartupTasks(): Promise<void> {
     await bootstrapPaypalSandbox();
   }
 
+  if (process.env.PAYPAL_SANDBOX_WALLET_FIXTURE === "true") {
+    try {
+      const { preparePaypalWalletFixture } = await import("@/lib/payments/paypal-smoke");
+      await preparePaypalWalletFixture();
+    } catch { console.warn("[paypal wallet test] fixture setup failed"); }
+  }
+
   if (process.env.PAYPAL_SANDBOX_SMOKE_TEST === "true") {
     // Do not block the HTTP listener: the provider will call our signed webhook.
     setTimeout(() => {

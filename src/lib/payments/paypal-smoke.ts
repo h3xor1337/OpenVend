@@ -122,3 +122,33 @@ export async function runPaypalSandboxSmoke(): Promise<void> {
     console.warn("[paypal smoke] failed at " + stage + (/^HTTP \d{3}( [A-Z_]{1,80})?$/.test(message) ? " (" + message + ")" : ""));
   }
 }
+
+/** One private-by-link wallet checkout fixture for explicit buyer approval.
+ * No order or payment is created until a buyer actually starts checkout.
+ */
+export async function preparePaypalWalletFixture(): Promise<void> {
+  if (process.env.PAYPAL_SANDBOX_WALLET_FIXTURE !== "true" ||
+      process.env.RAILWAY_ENVIRONMENT_NAME !== "staging" ||
+      process.env.APP_URL?.replace(/\/$/, "") !== STAGING || !paypalSandboxEnabled()) return;
+  const db = getDb();
+  const shop = await getShop();
+  if (!shop || shop.currency !== "USD" || shop.smtpFrom || shop.discordWebhookUrl) {
+    console.warn("[paypal wallet test] skipped: shop or notification configuration needs review");
+    return;
+  }
+  const slug = "paypal-wallet-test-7e925b444091";
+  await db.transaction(async tx => {
+    const [product] = await tx.insert(schema.products).values({ shopId: shop.id,
+      name: "PayPal Sandbox Test — NOT A REAL PRODUCT",
+      slug, visibility: "unlisted", deliveryType: "serials",
+      description: "A $1 sandbox-only test. Use a PayPal personal sandbox buyer account. No real money or license.",
+      serviceInstructions: INSTRUCTIONS }).onConflictDoNothing().returning();
+    if (!product) return;
+    const [variant] = await tx.insert(schema.productVariants).values({ shopId: shop.id,
+      productId: product.id, name: "Dummy license", priceCents: 100, maxQuantity: 1 }).returning();
+    if (!variant) throw new Error("fixture variant missing");
+    await tx.insert(schema.stockItems).values({ shopId: shop.id, productId: product.id,
+      variantId: variant.id, content: DUMMY_SERIAL });
+  });
+  console.info("[paypal wallet test] unlisted $1 sandbox-only fixture ready");
+}
