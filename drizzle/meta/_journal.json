@@ -99,6 +99,13 @@
       "when": 1786140914546,
       "tag": "0013_hexor_staging_catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1786140914547,
+      "tag": "0014_hexor_catalog_details",
+      "breakpoints": true
     }
   ]
 }
