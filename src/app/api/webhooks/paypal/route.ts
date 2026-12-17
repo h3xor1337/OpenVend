@@ -1,5 +1,11 @@
 import { paypalSandboxEnabled, reconcilePaypalOrder, verifyPaypalWebhook } from "@/lib/payments/paypal";
 
+// A browser or endpoint checker can confirm the URL exists. This does not
+// verify a payment, change orders, or expose sandbox credentials.
+export function GET(): Response {
+  return Response.json({ message: "PayPal webhook endpoint reachable. Add this URL in PayPal Sandbox Webhooks. Payment notifications require signed POST requests." }, { headers: { "Cache-Control": "no-store" } });
+}
+
 export async function POST(request: Request): Promise<Response> {
   if (!paypalSandboxEnabled()) return Response.json({ error: "Sandbox not configured" }, { status: 503 });
   let event: { event_type?: string; resource?: { id?: string; supplementary_data?: { related_ids?: { order_id?: string } } } };
