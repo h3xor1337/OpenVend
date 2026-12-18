@@ -382,6 +382,26 @@ export const payments = pgTable(
   ],
 );
 
+/** Testnet-only immutable quote and claim ledger. No public checkout route uses it yet. */
+export const alchemyTestnetQuotes = pgTable("alchemy_testnet_quotes", {
+  orderId: text().primaryKey().references(() => orders.id, { onDelete: "restrict" }),
+  chainId: integer().notNull(),
+  tokenContract: text().notNull(),
+  recipient: text().notNull(),
+  amountAtomic: text().notNull(),
+  validFrom: timestamp({ withTimezone: true }).notNull(),
+  validUntil: timestamp({ withTimezone: true }).notNull(),
+  minConfirmations: integer().notNull(),
+  amountCents: integer().notNull(),
+  currency: text().notNull(),
+}, table => [uniqueIndex("alchemy_testnet_quotes_chain_recipient_unique").on(table.chainId, table.recipient)]);
+
+export const alchemyTestnetClaims = pgTable("alchemy_testnet_claims", {
+  eventId: text().primaryKey(),
+  orderId: text().notNull().unique().references(() => alchemyTestnetQuotes.orderId, { onDelete: "restrict" }),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Raw webhook payloads kept for auditing and debugging payment issues. */
 export const paymentEvents = pgTable(
   "payment_events",

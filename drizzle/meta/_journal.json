@@ -120,6 +120,13 @@
       "when": 1786140914549,
       "tag": "0016_delivery_email_status",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1786140914550,
+      "tag": "0017_alchemy_testnet_claims",
+      "breakpoints": true
     }
   ]
 }

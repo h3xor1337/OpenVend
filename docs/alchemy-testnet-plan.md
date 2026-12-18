@@ -33,3 +33,14 @@ ownership or exchange credit. Before connecting it to delivery:
 - First run mocked RPC tests, then actual testnet RPC and dummy token transfer
   tests with dedicated test wallets. Separately run concurrency/replay and
   end-to-end stock/email tests. Keep mainnet unavailable until authorized.
+
+## Staging claim ledger
+Migration 0017 binds a quote to one pending order and enforces unique receiving
+addresses per chain, unique event IDs, and one claim per order. The internal
+claim helper is disabled by default and requires the staging environment and
+an explicit flag. It verifies RPC evidence before taking locks, rechecks the
+quote and pending order under locks, and records the claim idempotently.
+No route, quote issuer, wallet provisioning or fulfillment is enabled.
+Run `node --import tsx scripts/verify-alchemy-claims.ts` for isolated PGlite
+migration, duplicate/replay, destination, amount, token and expiry tests using
+mock RPC. A passing test does not demonstrate actual testnet token delivery.
