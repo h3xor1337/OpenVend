@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Clock,
   FileDown,
-  Hourglass,
   Package,
   ShieldAlert,
   Sparkles,
@@ -18,7 +17,6 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import QRCode from "qrcode";
 
 import { CopyButton } from "@/components/storefront/copy-button";
 import { OrderAutoRefresh } from "@/components/storefront/order-auto-refresh";
@@ -37,28 +35,15 @@ import { cn } from "@/lib/utils";
 
 const THUMB_SIZE_PX = 44;
 const CHECKOUT_STEPS = ["Order Information", "Confirm & Pay", "Receive Your Items"] as const;
-const MS_PER_MINUTE = 60_000;
 
 const CRYPTO_STATUS_LABELS: Record<string, string> = {
-  created: "Waiting for your payment…",
-  waiting: "Waiting for your payment…",
+  created: "Waiting for sandbox simulation…",
+  waiting: "Waiting for sandbox simulation…",
   confirming: "Payment detected — waiting for confirmations…",
   confirmed: "Payment confirmed — finalizing…",
   sending: "Processing payment…",
   partially_paid: "Partial payment received",
 };
-
-/** Whole minutes until an ISO timestamp, or null when absent, invalid, or past. */
-function minutesUntil(isoTimestamp: string | null): number | null {
-  if (isoTimestamp === null) {
-    return null;
-  }
-  const remainingMs = new Date(isoTimestamp).getTime() - Date.now();
-  if (!Number.isFinite(remainingMs) || remainingMs <= 0) {
-    return null;
-  }
-  return Math.max(1, Math.round(remainingMs / MS_PER_MINUTE));
-}
 
 export async function generateMetadata({ params }: PageProps<"/order/[token]">): Promise<Metadata> {
   const { token } = await params;
@@ -155,7 +140,7 @@ export default async function OrderPage({ params }: PageProps<"/order/[token]">)
   const isAwaitingConfirmation = order.status === "pending" || order.status === "paid";
   const showDeliverables = order.status === "delivered" || order.status === "refunded";
 
-  // On-site crypto payment: show the deposit address while the order is pending.
+  // Sandbox-only crypto payment: never display addresses or invite real transfers.
   const cryptoPayment =
     order.status === "pending" && order.paymentProvider === "nowpayments"
       ? await getDb().query.payments.findFirst({
@@ -167,20 +152,12 @@ export default async function OrderPage({ params }: PageProps<"/order/[token]">)
         })
       : undefined;
   const cryptoInstructions = cryptoPayment?.providerData ?? null;
-  const qrSvg = cryptoInstructions
-    ? await QRCode.toString(cryptoInstructions.payAddress, {
-        type: "svg",
-        margin: 0,
-        color: { dark: "#111111", light: "#ffffff" },
-      })
-    : null;
   // Manual PayPal F&F: show where to send the money while the order is pending.
   const paypalEmail =
     order.status === "pending" && order.paymentProvider === "paypalff"
       ? ((await getShop())?.paypalEmail ?? null)
       : null;
 
-  const quoteMinutesLeft = minutesUntil(cryptoInstructions?.expiresAt ?? null);
   const cryptoNetwork =
     cryptoInstructions === null
       ? null
@@ -245,7 +222,7 @@ export default async function OrderPage({ params }: PageProps<"/order/[token]">)
           <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-4 py-3">
             <p className="flex items-center gap-2 text-sm font-semibold">
               <Wallet className="size-4" />
-              Complete your payment
+              Crypto sandbox simulation
             </p>
             <span className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="relative flex size-2">
@@ -307,7 +284,7 @@ export default async function OrderPage({ params }: PageProps<"/order/[token]">)
           <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-4 py-3">
             <p className="flex items-center gap-2 text-sm font-semibold">
               <Wallet className="size-4" />
-              Complete your payment
+              Crypto sandbox simulation
             </p>
             <span className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="relative flex size-2">
@@ -317,78 +294,18 @@ export default async function OrderPage({ params }: PageProps<"/order/[token]">)
               {CRYPTO_STATUS_LABELS[cryptoPayment.status] ?? cryptoPayment.status.replace("_", " ")}
             </span>
           </div>
-          <CardContent className="grid gap-5 px-4 py-5 sm:grid-cols-[auto_1fr]">
-            <div className="mx-auto self-start">
-              <div
-                className="rounded-xl bg-white p-2.5 [&_svg]:block [&_svg]:size-40"
-                dangerouslySetInnerHTML={{ __html: qrSvg ?? "" }}
-              />
-            </div>
-            <div className="min-w-0 space-y-4">
-              <div className="space-y-1">
-                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  Send exactly
-                </p>
-                <div className="flex items-center gap-2">
-                  <p className="break-all font-mono text-lg font-semibold">
-                    {cryptoInstructions.payAmount}{" "}
-                    <span className="text-muted-foreground">
-                      {coinTicker(cryptoInstructions.payCurrency)}
-                    </span>
-                  </p>
-                  <CopyButton value={cryptoInstructions.payAmount} label="Copy amount" iconOnly />
-                </div>
-                {cryptoNetwork ? (
-                  <Badge variant="outline" className="text-xs">
-                    {coinInfo(cryptoInstructions.payCurrency).label} · {cryptoNetwork} network
-                  </Badge>
-                ) : (
-                  <Badge variant="outline" className="text-xs">
-                    {coinInfo(cryptoInstructions.payCurrency).label}
-                  </Badge>
-                )}
-              </div>
-
-              <div className="space-y-1">
-                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  To this address
-                </p>
-                <div className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2">
-                  <code className="min-w-0 flex-1 break-all font-mono text-xs leading-relaxed">
-                    {cryptoInstructions.payAddress}
-                  </code>
-                  <CopyButton value={cryptoInstructions.payAddress} label="Copy address" iconOnly />
-                </div>
-              </div>
-
-              {cryptoInstructions.payinExtraId ? (
-                <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2">
-                  <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-500" />
-                  <div className="min-w-0 flex-1 text-xs">
-                    <p className="font-medium">
-                      Include this memo / tag:{" "}
-                      <code className="font-mono">{cryptoInstructions.payinExtraId}</code>
-                    </p>
-                    <p className="text-muted-foreground">
-                      Payments without it can&apos;t be matched to your order.
-                    </p>
-                  </div>
-                  <CopyButton value={cryptoInstructions.payinExtraId} label="Copy memo" iconOnly />
-                </div>
-              ) : null}
-
-              <div className="space-y-1 text-xs text-muted-foreground">
-                {quoteMinutesLeft !== null ? (
-                  <p className="flex items-center gap-1.5">
-                    <Hourglass className="size-3.5" />
-                    Send within ~{quoteMinutesLeft} min — after that the quoted amount may change.
-                  </p>
-                ) : null}
-                <p>
-                  Send a single transaction with the exact amount. This page updates automatically
-                  once your payment is detected.
-                </p>
-              </div>
+          <CardContent className="space-y-4 px-4 py-5">
+            <p className="font-medium text-amber-500">Sandbox test only — do not send cryptocurrency.</p>
+            <p className="text-sm text-muted-foreground">
+              The provider simulates this payment. This page updates after verified settlement.
+              No real wallet transfer is needed.
+            </p>
+            <div>
+              <p className="text-xs text-muted-foreground">Simulated amount</p>
+              <p className="font-mono text-lg font-semibold">
+                {cryptoInstructions.payAmount} {coinTicker(cryptoInstructions.payCurrency)}
+              </p>
+              <Badge variant="outline">{coinInfo(cryptoInstructions.payCurrency).label} · {cryptoNetwork}</Badge>
             </div>
           </CardContent>
         </Card>

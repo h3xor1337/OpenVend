@@ -33,14 +33,16 @@ function nowPaymentsApiKey(shop: Shop): string {
 }
 
 /** Coins the merchant account accepts, cached briefly to keep checkout snappy. */
-let merchantCoinsCache: { fetchedAtMs: number; coins: string[] } | null = null;
+let merchantCoinsCache: { key: string; fetchedAtMs: number; coins: string[] } | null = null;
 
 export async function listMerchantCoins(shop: Shop): Promise<string[]> {
-  if (merchantCoinsCache && Date.now() - merchantCoinsCache.fetchedAtMs < MERCHANT_COINS_CACHE_MS) {
+  const apiKey = nowPaymentsApiKey(shop);
+  const key = shop.nowpaymentsApiKeyEnc!;
+  if (merchantCoinsCache?.key === key && Date.now() - merchantCoinsCache.fetchedAtMs < MERCHANT_COINS_CACHE_MS) {
     return merchantCoinsCache.coins;
   }
   const response = await fetch(`${NOWPAYMENTS_API_BASE}/merchant/coins`, {
-    headers: { "x-api-key": nowPaymentsApiKey(shop) },
+    headers: { "x-api-key": apiKey },
   });
   const payload = (await response.json()) as { selectedCurrencies?: string[]; message?: string };
   if (!response.ok || !Array.isArray(payload.selectedCurrencies)) {
@@ -49,7 +51,7 @@ export async function listMerchantCoins(shop: Shop): Promise<string[]> {
     );
   }
   const coins = payload.selectedCurrencies.map((coin) => coin.toLowerCase()).filter(isHexorCryptoCoin);
-  merchantCoinsCache = { fetchedAtMs: Date.now(), coins };
+  merchantCoinsCache = { key, fetchedAtMs: Date.now(), coins };
   return coins;
 }
 
@@ -69,6 +71,7 @@ export interface CryptoPaymentSession {
 interface NowPaymentsPaymentResponse {
   payment_id?: string | number;
   payment_status?: string;
+  order_id?: string;
   pay_address?: string;
   pay_amount?: string | number;
   pay_currency?: string;
@@ -127,6 +130,7 @@ export async function createCryptoPayment(
   if (
     !paymentResponse.ok ||
     payment.payment_id === undefined ||
+    payment.order_id !== input.orderId ||
     !payment.pay_address ||
     payment.pay_amount === undefined ||
     payment.pay_currency?.toLowerCase() !== payCurrency
@@ -136,7 +140,7 @@ export async function createCryptoPayment(
 
   return {
     externalId: String(payment.payment_id),
-    status: payment.payment_status ?? "waiting",
+    status: "waiting", // Settlement is only accepted after authenticated reconciliation.
     instructions: {
       payAddress: payment.pay_address,
       payAmount: String(payment.pay_amount),
@@ -163,12 +167,15 @@ export interface CryptoPaymentStatus {
 export async function fetchCryptoPaymentStatus(
   shop: Shop,
   paymentId: string,
+  orderId: string,
 ): Promise<CryptoPaymentStatus> {
   const response = await fetch(`${NOWPAYMENTS_API_BASE}/payment/${encodeURIComponent(paymentId)}`, {
     headers: { "x-api-key": nowPaymentsApiKey(shop) },
   });
   const payload = (await response.json()) as {
     payment_status?: string;
+    payment_id?: string | number;
+    order_id?: string;
     actually_paid?: string | number;
     pay_currency?: string;
     price_amount?: string | number;
@@ -179,6 +186,9 @@ export async function fetchCryptoPaymentStatus(
     throw new PaymentError(
       `NOWPayments status lookup failed: ${payload.message ?? `status ${response.status}`}`,
     );
+  }
+  if (String(payload.payment_id) !== paymentId || payload.order_id !== orderId) {
+    throw new PaymentError("NOWPayments status identity does not match this order");
   }
   return {
     status: payload.payment_status,

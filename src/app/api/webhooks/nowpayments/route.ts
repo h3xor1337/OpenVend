@@ -44,7 +44,7 @@ export async function POST(request: Request): Promise<Response> {
   });
   if (!payment) return Response.json({ received: true });
   try {
-    const remote = await fetchCryptoPaymentStatus(shop, paymentId);
+    const remote = await fetchCryptoPaymentStatus(shop, paymentId, orderId);
     await applyNowPaymentsStatus(orderId, remote.status, { ...remote, paymentId });
     return Response.json({ received: true });
   } catch {

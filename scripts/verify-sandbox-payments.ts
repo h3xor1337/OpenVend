@@ -1,5 +1,8 @@
 /** Isolated in-memory database; no Railway, real stock, provider or email network. */
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { POST as cryptoWebhook } from "../src/app/api/webhooks/nowpayments/route";
+import { createCryptoPayment, sortKeysDeep } from "../src/lib/payments/nowpayments";
 import { readFile, readdir } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -145,7 +148,50 @@ async function main() {
     const meta = { paymentId: "CRYPTO1", actuallyPaid: "10.000001", payCurrency: "usdcbsc", priceAmount: "10.00", priceCurrency: "usd" };
     await applyNowPaymentsStatus(crypto.id, "finished", { ...meta, paymentId: "OTHER" });
     assert.equal((await getOrderByAccessToken(crypto.accessToken))?.status, "pending");
-    await applyNowPaymentsStatus(crypto.id, "finished", meta);
+    const ipnSecret = "fake-ipn-key";
+    const [cryptoShop] = await db.update(schema.shops).set({
+      nowpaymentsApiKeyEnc: encryptSecret("fake-api-key"), nowpaymentsIpnSecretEnc: encryptSecret(ipnSecret),
+    }).where(eq(schema.shops.id, shop.id)).returning();
+    assert(cryptoShop);
+    let remotePaymentId = "CRYPTO1", remoteOrderId = crypto.id;
+    const emailFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      const address = String(url);
+      if (!address.startsWith("https://api-sandbox.nowpayments.io/v1/")) return emailFetch(url, init);
+      assert.equal(new Headers(init?.headers).get("x-api-key"), "fake-api-key");
+      if (address.endsWith("/merchant/coins")) return Response.json({ selectedCurrencies: ["usdterc20", "usdcbsc", "usdttrc20"] });
+      if (address.endsWith("/payment")) {
+        const body = JSON.parse(String(init?.body));
+        assert.equal(body.case, "success");
+        assert.equal(body.order_id, crypto.id);
+        assert.equal(body.pay_currency, "usdcbsc");
+        return Response.json({ payment_id: "CRYPTO1", order_id: crypto.id, payment_status: "finished", pay_address: "fake", pay_amount: "10.000001", pay_currency: "usdcbsc" });
+      }
+      assert(address.endsWith("/payment/CRYPTO1"));
+      return Response.json({ payment_id: remotePaymentId, order_id: remoteOrderId, payment_status: "finished",
+        actually_paid: "10.000001", pay_currency: "usdcbsc", price_amount: "10.00", price_currency: "usd" });
+    };
+    const checkoutInput = { orderId: crypto.id, orderNumber: crypto.orderNumber, accessToken: crypto.accessToken,
+      email: crypto.email, totalCents: 1000, currency: "USD", productSummary: "Dummy", reservationExpiresAtMs: Date.now() + 10000 };
+    const cryptoSession = await createCryptoPayment(cryptoShop, checkoutInput, "usdcbsc");
+    assert.equal(cryptoSession.status, "waiting");
+    await assert.rejects(createCryptoPayment(cryptoShop, checkoutInput, "usdttrc20"), /not available/);
+    const ipn = { payment_id: "CRYPTO1", order_id: crypto.id, payment_status: "finished" };
+    const body = JSON.stringify(ipn);
+    const signature = createHmac("sha512", ipnSecret).update(JSON.stringify(sortKeysDeep(ipn))).digest("hex");
+    const request = (sig: string) => new Request("https://example.invalid/api/webhooks/nowpayments", {
+      method: "POST", headers: { "x-nowpayments-sig": sig }, body,
+    });
+    assert.equal((await cryptoWebhook(request("invalid"))).status, 401);
+    remotePaymentId = "OTHER";
+    assert.equal((await cryptoWebhook(request(signature))).status, 503);
+    remotePaymentId = "CRYPTO1"; remoteOrderId = "OTHER";
+    assert.equal((await cryptoWebhook(request(signature))).status, 503);
+    assert.equal((await getOrderByAccessToken(crypto.accessToken))?.status, "pending");
+    remoteOrderId = crypto.id;
+    assert.equal((await cryptoWebhook(request(signature))).status, 200);
+    assert.equal((await cryptoWebhook(request(signature))).status, 200);
+    console.log("PASS sandbox crypto creation, allowed asset, signature, provider identity mismatch, settlement and replay (mock API)");
     await applyNowPaymentsStatus(crypto.id, "partially_paid", meta);
     const cryptoPaid = await getOrderByAccessToken(crypto.accessToken);
     assert.equal(cryptoPaid?.status, "delivered");

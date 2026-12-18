@@ -13,7 +13,6 @@ import { getShop } from "@/lib/shop";
 const SYNC_MIN_INTERVAL_MS = 10_000;
 const SYNC_RATE_LIMIT = 30;
 const SYNC_RATE_WINDOW_MS = 60_000;
-const TERMINAL_STATUSES = new Set(["finished", "failed", "refunded", "expired"]);
 
 /**
  * Polls NOWPayments for the payment status of a pending crypto order. IPN is
@@ -50,7 +49,7 @@ export async function syncCryptoPaymentStatus(accessToken: string): Promise<void
     where: and(eq(schema.payments.orderId, order.id), eq(schema.payments.provider, "nowpayments")),
     orderBy: [desc(schema.payments.createdAt)],
   });
-  if (!payment || TERMINAL_STATUSES.has(payment.status)) {
+  if (!payment) {
     return;
   }
   if (Date.now() - payment.updatedAt.getTime() < SYNC_MIN_INTERVAL_MS) {
@@ -68,8 +67,8 @@ export async function syncCryptoPaymentStatus(accessToken: string): Promise<void
   }
 
   try {
-    const remote = await fetchCryptoPaymentStatus(shop, payment.externalId);
-    if (remote.status === payment.status) {
+    const remote = await fetchCryptoPaymentStatus(shop, payment.externalId, order.id);
+    if (remote.status === payment.status && !["finished", "failed", "refunded", "expired", "partially_paid"].includes(remote.status)) {
       return;
     }
     await db.insert(schema.paymentEvents).values({
