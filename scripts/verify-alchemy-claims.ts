@@ -5,7 +5,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { eq } from "drizzle-orm";
 import { schema } from "../src/lib/db";
-import { claimAlchemyTestnetReceipt } from "../src/lib/payments/alchemy-claims";
+import { claimAlchemyTestnetReceipt, settleAlchemyTestnetFixture } from "../src/lib/payments/alchemy-claims";
 
 async function main() {
   const pg = new PGlite();
@@ -38,7 +38,7 @@ async function main() {
     const a = await order(1, addr("b")), b = await order(2, addr("c")), c = await order(3, addr("b"));
     await db.insert(schema.alchemyTestnetQuotes).values([a.quote, b.quote]);
     await assert.rejects(db.insert(schema.alchemyTestnetQuotes).values(c.quote));
-    let token = addr("a"), amount = 10000000n, timestamp = now, calls = 0;
+    let token = addr("a"), destination = "b", amount = 10000000n, timestamp = now, calls = 0;
     globalThis.fetch = async (url, init) => {
       calls++;
       assert.equal(String(url), "https://eth-sepolia.g.alchemy.com/v2/dummy-test-only-key");
@@ -49,7 +49,7 @@ async function main() {
         case "eth_getTransactionReceipt": {
           const txHash = body.params[0];
           result = { status: "0x1", transactionHash: txHash, blockHash: hash("d"), blockNumber: "0x10",
-            logs: [{ address: token, topics: ["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef", topic("f"), topic("b")],
+            logs: [{ address: token, topics: ["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef", topic("f"), topic(destination)],
               data: "0x" + amount.toString(16).padStart(64,"0"), removed: false, transactionHash: txHash, blockHash: hash("d"), blockNumber: "0x10", logIndex: "0x2" }] };
           break;
         }
@@ -80,6 +80,30 @@ async function main() {
     await assert.rejects(db.insert(schema.alchemyTestnetClaims).values({ orderId: b.o.id, eventId: claims[0]!.eventId }));
     assert.equal((await db.query.orders.findFirst({where:eq(schema.orders.id,a.o.id)}))?.status, "pending");
     console.info("PASS: migration, unique recipient, disabled gate, wrong token/amount/time/provider, concurrent replay, copied transfer, event uniqueness, no fulfillment");
+    const fixture = await order(4, addr("e"));
+    await db.insert(schema.alchemyTestnetQuotes).values(fixture.quote);
+    const productId = "alchemy-testnet-dummy-product", variantId = "alchemy-testnet-dummy-variant";
+    await db.insert(schema.products).values({ id: productId, shopId: "dummy-shop", name: "Dummy Alchemy fixture", slug: "dummy-alchemy-fixture", visibility: "hidden", deliveryType: "serials" });
+    await db.insert(schema.productVariants).values({ id: variantId, shopId: "dummy-shop", productId, name: "Dummy", priceCents: 1000 });
+    const [item] = await db.insert(schema.orderItems).values({ orderId: fixture.o.id, productId, variantId, productName: "Dummy", variantName: "Dummy", deliveryType: "serials", quantity: 1, unitPriceCents: 1000 }).returning();
+    assert(item);
+    const [stock] = await db.insert(schema.stockItems).values({ shopId: "dummy-shop", productId, variantId, content: "DUMMY-ALCHEMY-TESTNET-001", status: "reserved", orderItemId: item.id }).returning();
+    assert(stock);
+    destination = "e";
+    assert.equal(await settleAlchemyTestnetFixture(fixture.o.id, hash("3")), "rejected");
+    process.env.ALCHEMY_TESTNET_FIXTURE_SETTLEMENT_ENABLED = "true";
+    await db.update(schema.stockItems).set({content:"DUMMY-UNRELATED-STOCK"}).where(eq(schema.stockItems.id,stock.id));
+    assert.equal(await settleAlchemyTestnetFixture(fixture.o.id, hash("3")), "rejected");
+    assert.equal((await db.select().from(schema.alchemyTestnetClaims)).length, 1);
+    await db.update(schema.stockItems).set({content:"DUMMY-ALCHEMY-TESTNET-001"}).where(eq(schema.stockItems.id,stock.id));
+    const outcomes = await Promise.all([settleAlchemyTestnetFixture(fixture.o.id, hash("3")), settleAlchemyTestnetFixture(fixture.o.id, hash("3"))]);
+    assert.deepEqual(outcomes.sort(), ["already_delivered", "delivered"]);
+    assert.equal((await db.query.orders.findFirst({where:eq(schema.orders.id,fixture.o.id)}))?.status, "delivered");
+    assert.equal((await db.query.stockItems.findFirst({where:eq(schema.stockItems.id,stock.id)}))?.status, "delivered");
+    assert.equal(await settleAlchemyTestnetFixture(fixture.o.id, hash("4")), "rejected");
+    assert.equal((await db.select().from(schema.alchemyTestnetClaims)).length, 2);
+    console.info("PASS: gated atomic dummy-stock settlement, unrelated stock rejected, replay idempotent");
+
   } finally {
     globalThis.fetch = originalFetch;
     await pg.close();

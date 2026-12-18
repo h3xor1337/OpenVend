@@ -44,3 +44,15 @@ No route, quote issuer, wallet provisioning or fulfillment is enabled.
 Run `node --import tsx scripts/verify-alchemy-claims.ts` for isolated PGlite
 migration, duplicate/replay, destination, amount, token and expiry tests using
 mock RPC. A passing test does not demonstrate actual testnet token delivery.
+
+
+## Isolated atomic fulfillment fixture
+The internal `settleAlchemyTestnetFixture` helper additionally requires
+`ALCHEMY_TESTNET_FIXTURE_SETTLEMENT_ENABLED=true` and the existing staging
+claim gate. It accepts only the dedicated dummy product and variant, verifies
+the exact reserved dummy-key count under lock, and commits the event claim
+and delivery atomically. It refuses unrelated stock, and does not send email
+or expose a public route. Both switches remain disabled in deployments.
+The isolated PGlite/mocked-RPC test verifies gated delivery and concurrent
+replay; a real testnet transfer and multi-connection database test are still
+required before any customer-facing crypto checkout.

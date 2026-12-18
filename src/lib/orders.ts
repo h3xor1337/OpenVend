@@ -204,6 +204,17 @@ export async function finalizeOrderPaid(
     if (!order) {
       return { outcome: "not_found", order: null };
     }
+    return finalizeLockedOrderPaid(tx, order, providerId, options);
+  });
+}
+
+/** Internal transaction helper; caller MUST lock the order and verify settlement. */
+export async function finalizeLockedOrderPaid(
+  tx: TransactionClient,
+  order: OrderRow,
+  providerId: string | null,
+  options: FinalizeOptions = {},
+): Promise<FinalizeResult> {
     const isReviewOverride = options.allowReviewOverride === true && order.status === "requires_review";
     if (FINAL_STATES.includes(order.status) && !isReviewOverride) {
       return { outcome: "already_finalized", order };
@@ -288,7 +299,6 @@ export async function finalizeOrderPaid(
     }
 
     return { outcome: "delivered", order: updatedOrder ?? order };
-  });
 }
 
 async function flagForReview(
