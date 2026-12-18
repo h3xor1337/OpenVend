@@ -1,6 +1,6 @@
 # Alchemy direct-transfer staging
 
-Status: receipt validation library and local unit tests only. No new checkout provider,
+Status: receipt validation library, read-only testnet RPC client, and local unit tests. No new checkout provider,
 webhook, balance changes, payment acceptance, or fulfillment is enabled.
 
 ## Infrastructure
@@ -9,7 +9,7 @@ Smart Chain testnet (chain 97). Use test tokens with contracts verified on each
 testnet and merchant-controlled test receiving addresses. Never use mainnet
 exchange deposit addresses or real assets in the test environment. Store RPC
 credentials in private server configuration, never client bundle or source.
-Check account access and free-tier usage before creating apps/webhooks.
+Use the dedicated testnet-only app and set its API key as ALCHEMY_TESTNET_API_KEY in Railway staging. Startup performs read-only chain ID and finalized block probes without exposing credentials.
 
 ## Order binding and settlement
 The pure validator compares a server-owned immutable quote with independently

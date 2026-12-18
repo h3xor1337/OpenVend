@@ -44,6 +44,11 @@ export async function runStartupTasks(): Promise<void> {
     }, 2000).unref();
   }
 
+  if (process.env.RAILWAY_ENVIRONMENT_NAME === "staging" && process.env.ALCHEMY_TESTNET_API_KEY) {
+    void import("@/lib/payments/alchemy-rpc").then(({ probeAlchemyTestnets }) => probeAlchemyTestnets())
+      .catch(() => console.warn("[alchemy testnet] startup probe failed"));
+  }
+
   let lastAnalyticsPruneMs = 0;
   const cleanupTimer = setInterval(() => {
     releaseExpiredReservations()
