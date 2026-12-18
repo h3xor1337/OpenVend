@@ -20,3 +20,17 @@ Use an account at https://account-sandbox.nowpayments.io/ and its sandbox API ke
 `npm test`, `npm run typecheck` (run `npx next typegen` first), and
 `node --import tsx scripts/verify-sandbox-payments.ts`.
 The last command uses an isolated in-memory PGlite database, synthetic inventory and mocked PayPal responses. It does not access Railway, production credentials, real stock or the provider. Single-engine PGlite cannot establish multi-connection Postgres concurrency guarantees. Actual credential-backed provider sandbox and mail delivery remain separate tests.
+
+## Automated payment regression gate and reports
+
+Run `npm run verify:payments` for a consolidated report (each check runs even
+if another check fails; exit nonzero on any failure). The suite regenerates
+Next.js route types, typechecks, runs unit tests, RPC mocks, isolated claim
+and fulfillment tests, and sandbox payment/inventory/email regression tests.
+It uses dummy configuration, not deployed payment secrets. GitHub Actions
+runs it for main pushes and PRs and writes a job summary; the Railway Docker
+builder runs the same suite before building the app. A regression prevents
+the candidate Docker image from being built. Never treat mocked-provider tests
+as proof of real settlement or actual inbox delivery. The testnet transactions,
+real PostgreSQL multi-connection races, Brevo order-delivery proof and secure
+inventory cutover rehearsal remain separate acceptance gates.

@@ -14,6 +14,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV DATABASE_URL=postgres://build:build@localhost:5432/build \
     APP_SECRET=build-time-placeholder-secret \
     APP_URL=http://localhost:3000
+# Fail the build before publishing if isolated payment regression checks fail.
+RUN npm run verify:payments
 RUN npm run build
 
 FROM node:22-alpine AS runner

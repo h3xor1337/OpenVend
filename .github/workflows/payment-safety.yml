@@ -1,0 +1,27 @@
+name: Payment safety regression
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: payment-safety-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  isolated-payment-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Run payment regression suite and publish summary
+        run: npm run verify:payments
