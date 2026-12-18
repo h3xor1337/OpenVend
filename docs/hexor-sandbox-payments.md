@@ -34,3 +34,11 @@ the candidate Docker image from being built. Never treat mocked-provider tests
 as proof of real settlement or actual inbox delivery. The testnet transactions,
 real PostgreSQL multi-connection races, Brevo order-delivery proof and secure
 inventory cutover rehearsal remain separate acceptance gates.
+
+The `postgres-concurrency` GitHub Actions job provisions a fresh loopback-only
+PostgreSQL 16 service with synthetic credentials. It refuses nonempty databases
+and does not read Railway DATABASE_URL. Its fixture exercises independent
+connections, a deliberately locked inventory row, six competing checkouts,
+six concurrent finalization attempts and late payment against reallocated
+stock. No provider credentials or real inventory are used. Require actual CI
+success before attributing a PostgreSQL race-test pass to a commit.

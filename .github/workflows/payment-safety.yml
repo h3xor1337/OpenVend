@@ -25,3 +25,33 @@ jobs:
       - run: npm ci
       - name: Run payment regression suite and publish summary
         run: npm run verify:payments
+  postgres-concurrency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: openvend_ci
+          POSTGRES_PASSWORD: openvend_ci_dummy_only
+          POSTGRES_DB: openvend_ci_races
+        ports:
+          - 54329:5432
+        options: >-
+          --health-cmd "pg_isready -U openvend_ci -d openvend_ci_races"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Run real PostgreSQL concurrency tests with dummy stock
+        env:
+          OPENVEND_EPHEMERAL_PG_TEST: 'true'
+        run: node --import tsx scripts/verify-postgres-races.ts
