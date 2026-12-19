@@ -148,7 +148,7 @@ export async function preparePaypalWalletFixture(): Promise<void> {
       productId: product.id, name: "Dummy license", priceCents: 100, maxQuantity: 1 }).returning();
     if (!variant) throw new Error("fixture variant missing");
     await tx.insert(schema.stockItems).values({ shopId: shop.id, productId: product.id,
-      variantId: variant.id, content: DUMMY_SERIAL });
+      variantId: variant.id, content: DUMMY_SERIAL + "-WALLET" });
   });
   console.info("[paypal wallet test] unlisted $1 sandbox-only fixture ready");
 }

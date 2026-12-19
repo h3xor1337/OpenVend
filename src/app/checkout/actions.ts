@@ -274,24 +274,26 @@ export async function startCheckout(rawInput: unknown): Promise<StartCheckoutRes
     }
 
     const db = getDb();
-    await db.insert(schema.payments).values({
+    const provider = input.provider;
+    await db.transaction(async tx => {
+      await tx.insert(schema.payments).values({
       shopId: shop.id,
       orderId: order.id,
-      provider: input.provider,
+      provider,
       externalId,
       status: initialStatus,
       amountCents: totalCents,
       currency: shop.currency,
       providerData,
     });
-    await db
-      .update(schema.orders)
-      .set({ paymentProvider: input.provider, updatedAt: new Date() })
-      .where(eq(schema.orders.id, order.id));
+      await tx.update(schema.orders)
+        .set({ paymentProvider: provider, updatedAt: new Date() })
+        .where(eq(schema.orders.id, order.id));
+    });
 
     return { error: null, ...checkoutOutcome };
   } catch (paymentError) {
-    console.error("[checkout] payment session creation failed", paymentError);
+    console.error("[checkout] payment session creation failed");
     await cancelPendingOrder(order.id);
     if (paymentError instanceof PaymentError) {
       return checkoutFailure(paymentError.message);

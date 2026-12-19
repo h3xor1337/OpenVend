@@ -13,6 +13,7 @@ const cases = [
   ["Alchemy RPC validation (mock)", ["--import", "tsx", "scripts/verify-alchemy-rpc.ts"]],
   ["Alchemy claims and dummy fulfillment (PGlite/mock)", ["--import", "tsx", "scripts/verify-alchemy-claims.ts"]],
   ["Sepolia USDC fixture provisioning (PGlite/mock)", ["--import", "tsx", "scripts/verify-alchemy-live-fixture.ts"]],
+  ["Stock import and payment identity (PGlite)", ["--import", "tsx", "scripts/verify-stock-import.ts"]],
   ["PayPal, crypto, inventory and email regression (PGlite/mock)", ["--import", "tsx", "scripts/verify-sandbox-payments.ts"]],
 ];
 // Deliberately do not pass through any provider credentials or database URLs.

@@ -127,6 +127,13 @@
       "when": 1786140914550,
       "tag": "0017_alchemy_testnet_claims",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1786140914551,
+      "tag": "0018_stock_payment_uniqueness",
+      "breakpoints": true
     }
   ]
 }

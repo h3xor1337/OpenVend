@@ -11,6 +11,7 @@ import { z } from "zod";
 
 import { ACTION_OK, actionError, type ActionResult } from "@/lib/action-result";
 import { getDb, schema } from "@/lib/db";
+import { importVariantStock, StockImportError } from "@/lib/stock-import";
 import { parsePriceToCents } from "@/lib/money";
 import { GLOBAL_MAX_QUANTITY } from "@/lib/products";
 import { requireAdminSession } from "@/lib/session";
@@ -20,7 +21,6 @@ import { deleteStoredFile, resolveStoredPath } from "@/lib/storage";
 
 const PRODUCTS_PATH = "/admin/products";
 const MAX_SLUG_ATTEMPTS = 50;
-const MAX_STOCK_LINES_PER_UPLOAD = 10_000;
 const MAX_UPSELL_PRODUCTS = 8;
 
 const createProductSchema = z.object({
@@ -578,13 +578,17 @@ export async function deleteProduct(productId: string): Promise<ActionResult> {
     return actionError("Product not found");
   }
 
+  try {
+    await db.delete(schema.products).where(eq(schema.products.id, productId));
+  } catch {
+    return actionError("Product cannot be deleted while reserved or delivered stock exists. Hide it instead.");
+  }
   for (const storedImage of product.images) {
     await deleteStoredFile(storedImage);
   }
   for (const productFile of product.files) {
     await deleteStoredFile(productFile.filePath);
   }
-  await db.delete(schema.products).where(eq(schema.products.id, productId));
 
   revalidatePath(PRODUCTS_PATH);
   redirect(PRODUCTS_PATH);
@@ -636,109 +640,36 @@ export interface AppendStockResult extends ActionResult {
   skipped: number;
 }
 
-/** Adds new lines to the pool; lines already available for this variant are skipped. */
+/** Adds stock atomically, skipping previously reserved or delivered licenses as well. */
 export async function appendVariantStock(variantId: string, stockText: string): Promise<AppendStockResult> {
   await requireAdminSession();
   const shop = await requireShop();
-  const db = getDb();
-
-  const variant = await db.query.productVariants.findFirst({
-    where: eq(schema.productVariants.id, variantId),
-  });
-  if (!variant) {
-    return { error: "Variant not found", added: 0, skipped: 0 };
+  try {
+    const result = await importVariantStock(shop.id, variantId, stockText, "append");
+    revalidatePath(`${PRODUCTS_PATH}/${result.productId}`);
+    revalidatePath(PRODUCTS_PATH);
+    return { error: null, added: result.added, skipped: result.skipped };
+  } catch (error) {
+    return { error: error instanceof StockImportError ? error.message : "Stock import failed; no changes saved", added: 0, skipped: 0 };
   }
-
-  const pastedLines = [
-    ...new Set(
-      stockText
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0),
-    ),
-  ];
-  if (pastedLines.length === 0) {
-    return { error: "Paste one serial per line", added: 0, skipped: 0 };
-  }
-  if (pastedLines.length > MAX_STOCK_LINES_PER_UPLOAD) {
-    return { error: `At most ${MAX_STOCK_LINES_PER_UPLOAD} lines per upload`, added: 0, skipped: 0 };
-  }
-
-  const existingRows = await db
-    .select({ content: schema.stockItems.content })
-    .from(schema.stockItems)
-    .where(and(eq(schema.stockItems.variantId, variantId), eq(schema.stockItems.status, "available")));
-  const existingContents = new Set(existingRows.map((row) => row.content));
-
-  const newLines = pastedLines.filter((line) => !existingContents.has(line));
-  if (newLines.length > 0) {
-    await db.insert(schema.stockItems).values(
-      newLines.map((line) => ({
-        shopId: shop.id,
-        productId: variant.productId,
-        variantId,
-        content: line,
-      })),
-    );
-  }
-
-  revalidatePath(`${PRODUCTS_PATH}/${variant.productId}`);
-  revalidatePath(PRODUCTS_PATH);
-  return { error: null, added: newLines.length, skipped: pastedLines.length - newLines.length };
 }
 
 export interface SaveStockResult extends ActionResult {
   available: number;
 }
 
-/**
- * Replaces the variant's available stock pool with the given lines (SellAuth
- * "overwrite deliverables" semantics). Reserved and delivered stock are never
- * touched. An empty input clears the pool.
- */
+/** Replace only available stock; preserved history and cross-variant duplicates are excluded. */
 export async function overwriteVariantStock(variantId: string, stockText: string): Promise<SaveStockResult> {
   await requireAdminSession();
   const shop = await requireShop();
-  const db = getDb();
-
-  const variant = await db.query.productVariants.findFirst({
-    where: eq(schema.productVariants.id, variantId),
-  });
-  if (!variant) {
-    return { error: "Variant not found", available: 0 };
+  try {
+    const result = await importVariantStock(shop.id, variantId, stockText, "replace");
+    revalidatePath(`${PRODUCTS_PATH}/${result.productId}`);
+    revalidatePath(PRODUCTS_PATH);
+    return { error: null, available: result.added };
+  } catch (error) {
+    return { error: error instanceof StockImportError ? error.message : "Stock import failed; no changes saved", available: 0 };
   }
-
-  const stockLines = [
-    ...new Set(
-      stockText
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0),
-    ),
-  ];
-  if (stockLines.length > MAX_STOCK_LINES_PER_UPLOAD) {
-    return { error: `At most ${MAX_STOCK_LINES_PER_UPLOAD} lines`, available: 0 };
-  }
-
-  await db.transaction(async (tx) => {
-    await tx
-      .delete(schema.stockItems)
-      .where(and(eq(schema.stockItems.variantId, variantId), eq(schema.stockItems.status, "available")));
-    if (stockLines.length > 0) {
-      await tx.insert(schema.stockItems).values(
-        stockLines.map((line) => ({
-          shopId: shop.id,
-          productId: variant.productId,
-          variantId,
-          content: line,
-        })),
-      );
-    }
-  });
-
-  revalidatePath(`${PRODUCTS_PATH}/${variant.productId}`);
-  revalidatePath(PRODUCTS_PATH);
-  return { error: null, available: stockLines.length };
 }
 
 const MAX_IMAGES_PER_UPLOAD = 12;

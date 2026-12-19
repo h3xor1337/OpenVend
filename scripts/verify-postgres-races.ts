@@ -5,6 +5,7 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq } from "drizzle-orm";
 import { schema } from "../src/lib/db";
+import { importVariantStock } from "../src/lib/stock-import";
 import { CheckoutError, createPendingOrder, finalizeOrderPaid, releaseExpiredReservations, getOrderByAccessToken } from "../src/lib/orders";
 
 async function main() {
@@ -70,6 +71,15 @@ async function main() {
     assert.equal(paid.outcome,"delivered");
     assert.deepEqual((await getOrderByAccessToken(expired.accessToken))?.items[0]?.serials,[]);
     assert.deepEqual((await getOrderByAccessToken(replacement.accessToken))?.items[0]?.serials,["DUMMY-PG-RACE-2"]);
+    // Concurrent imports contend on the database identity, not a read-before-write check.
+    const duplicateImports = await Promise.all(Array.from({length:6},()=>importVariantStock(shop.id,variant.id,"DUMMY-PG-IMPORT","append")));
+    assert.equal(duplicateImports.reduce((n,r)=>n+r.added,0),1);
+    assert.equal((await importVariantStock(shop.id,variant.id,"DUMMY-PG-RACE-1","append")).added,0);
+    const payment={shopId:shop.id,provider:"paypal",externalId:"dummy-race-external-id",status:"created",amountCents:1000,currency:"USD"};
+    const paymentRace=await Promise.allSettled([db.insert(schema.payments).values({...payment,orderId:order.id}),db.insert(schema.payments).values({...payment,orderId:replacement.id})]);
+    assert.equal(paymentRace.filter(r=>r.status==="fulfilled").length,1);
+    assert.equal(paymentRace.filter(r=>r.status==="rejected").length,1);
+    console.log("PASS concurrent stock import and duplicate payment identity");
     console.log("PASS independent PostgreSQL connections, SKIP LOCKED, competing checkouts, concurrent fulfillment replay and late payment isolation");
     if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY,
       "\n## PostgreSQL concurrency\n\nPASS: independent connections, locked-stock rejection, six simultaneous checkouts, six simultaneous fulfillment attempts, late settlement vs replacement reservation. Dummy stock only; no real provider calls.\n");

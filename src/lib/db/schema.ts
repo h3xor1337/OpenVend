@@ -1,4 +1,4 @@
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -258,6 +258,7 @@ export const stockItems = pgTable(
   (table) => [
     index("stock_items_variant_status_idx").on(table.variantId, table.status),
     index("stock_items_order_item_idx").on(table.orderItemId),
+    uniqueIndex("stock_items_shop_serial_unique").on(table.shopId, sql`md5(btrim(${table.content}))`),
   ],
 );
 
@@ -378,7 +379,7 @@ export const payments = pgTable(
   },
   (table) => [
     index("payments_order_idx").on(table.orderId),
-    index("payments_external_idx").on(table.provider, table.externalId),
+    uniqueIndex("payments_provider_external_unique").on(table.provider, table.externalId),
   ],
 );
 
