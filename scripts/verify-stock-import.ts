@@ -14,6 +14,17 @@ async function main() {
   try {
     for(const file of (await readdir("drizzle")).filter(n=>/^\d+.*\.sql$/.test(n)).sort()){
       if(file.startsWith("0013"))await db.insert(schema.shops).values({id:"dummy-shop",name:"Hexor Services",currency:"USD"});
+      if(file.startsWith("0018")){
+        // Reproduce the historical staging duplicate using synthetic rows only.
+        const [p1,p2] = await db.insert(schema.products).values([
+          {shopId:"dummy-shop",name:"Dummy smoke",slug:"hexor-paypal-smoke-20261218-v1",visibility:"hidden",deliveryType:"serials"},
+          {shopId:"dummy-shop",name:"Dummy wallet",slug:"paypal-wallet-test-7e925b444091",visibility:"unlisted",deliveryType:"serials"}
+        ]).returning(); assert(p1&&p2);
+        await db.insert(schema.stockItems).values([
+          {shopId:"dummy-shop",productId:p1.id,content:"TEST-ONLY-NOT-A-REAL-LICENSE",status:"available"},
+          {shopId:"dummy-shop",productId:p2.id,content:"TEST-ONLY-NOT-A-REAL-LICENSE",status:"delivered"},
+        ]);
+      }
       await pg.exec(await readFile("drizzle/"+file,"utf8"));
     }
     const shopId="dummy-shop";
@@ -27,7 +38,9 @@ async function main() {
     assert.equal((await importVariantStock(shopId,w.id,"DUMMY-A\nDUMMY-B\nDUMMY-C","append")).added,1);
     assert.equal((await importVariantStock(shopId,v.id,"DUMMY-A\nDUMMY-C\nDUMMY-D","replace")).added,1);
     const rows=await db.select().from(schema.stockItems);
-    assert.equal(rows.length,4);
+    assert.equal(rows.length,6);
+    assert.equal(rows.filter(r=>r.content==="TEST-ONLY-NOT-A-REAL-LICENSE"&&r.status==="delivered").length,1);
+    assert.equal(rows.filter(r=>r.content.startsWith("TEST-ONLY-NOT-A-REAL-LICENSE-")&&r.status==="available").length,1);
     assert.equal(rows.find(r=>r.content==="DUMMY-A")?.status,"delivered");
     assert.equal(rows.find(r=>r.content==="DUMMY-B")?.status,"reserved");
     await assert.rejects(db.delete(schema.products).where(eq(schema.products.id,a.id)));

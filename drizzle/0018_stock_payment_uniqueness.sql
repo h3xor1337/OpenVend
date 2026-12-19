@@ -1,3 +1,26 @@
+-- The two historical PayPal staging fixtures used an identical dummy string.
+-- Only normalize AVAILABLE synthetic rows belonging to those exact fixture slugs,
+-- and only if every duplicate is one of those hidden/unlisted dummy products.
+-- Real keys, reserved rows, and historic delivered rows are never rewritten.
+UPDATE stock_items AS s
+SET content = 'TEST-ONLY-NOT-A-REAL-LICENSE-' || s.id
+FROM products AS p
+WHERE s.product_id = p.id
+  AND p.slug IN ('hexor-paypal-smoke-20261218-v1', 'paypal-wallet-test-7e925b444091')
+  AND p.visibility IN ('hidden', 'unlisted')
+  AND s.status = 'available'
+  AND s.content = 'TEST-ONLY-NOT-A-REAL-LICENSE'
+  AND EXISTS (
+    SELECT 1 FROM stock_items AS d
+    WHERE d.shop_id = s.shop_id AND d.id <> s.id AND d.content = s.content
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM stock_items AS d JOIN products AS dp ON dp.id = d.product_id
+    WHERE d.shop_id = s.shop_id AND md5(btrim(d.content)) = md5(btrim(s.content))
+      AND (d.content <> s.content OR dp.slug NOT IN ('hexor-paypal-smoke-20261218-v1', 'paypal-wallet-test-7e925b444091')
+           OR dp.visibility NOT IN ('hidden', 'unlisted'))
+  );
+--> statement-breakpoint
 -- No automatic deduplication: conflicts must be reconciled by an owner without
 -- changing historical deliveries. Fingerprint index avoids btree length limits.
 DO $$
