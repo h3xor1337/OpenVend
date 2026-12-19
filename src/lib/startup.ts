@@ -49,6 +49,14 @@ export async function runStartupTasks(): Promise<void> {
       .catch(() => console.warn("[alchemy testnet] startup probe failed"));
   }
 
+  if (process.env.ALCHEMY_SEPOLIA_USDC_FIXTURE_ENABLED === "true") {
+    // Bounded one-shot setup/verification. No public endpoints or live payment changes.
+    void import("@/lib/payments/alchemy-live-fixture").then(async ({prepareSepoliaUsdcFixture}) => {
+      const outcome = await prepareSepoliaUsdcFixture();
+      console.info("[alchemy sepolia fixture] " + outcome);
+    }).catch(() => console.warn("[alchemy sepolia fixture] setup or verification failed"));
+  }
+
   let lastAnalyticsPruneMs = 0;
   const cleanupTimer = setInterval(() => {
     releaseExpiredReservations()
