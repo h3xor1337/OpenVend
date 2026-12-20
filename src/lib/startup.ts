@@ -57,6 +57,13 @@ export async function runStartupTasks(): Promise<void> {
     }).catch(() => console.warn("[alchemy sepolia fixture] setup or verification failed"));
   }
 
+  if (process.env.STOCK_MIGRATION_REHEARSAL_ENABLED === "true") {
+    void import("@/lib/stock-migration-rehearsal").then(async ({rehearseStockMigration}) => {
+      const outcome=await rehearseStockMigration();
+      console.info("[stock migration rehearsal] "+outcome);
+    }).catch(()=>console.warn("[stock migration rehearsal] failed"));
+  }
+
   let lastAnalyticsPruneMs = 0;
   const cleanupTimer = setInterval(() => {
     releaseExpiredReservations()

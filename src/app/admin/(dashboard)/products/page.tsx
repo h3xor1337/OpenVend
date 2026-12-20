@@ -75,6 +75,7 @@ export default async function AdminProductsPage({ searchParams }: PageProps<"/ad
               className="w-56 pl-8"
             />
           </form>
+          <Button asChild variant="outline"><Link href="/admin/products/import">Inventory migration</Link></Button>
           <Button asChild>
             <Link href="/admin/products/new">
               <Plus className="size-4" />
