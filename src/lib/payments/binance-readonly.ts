@@ -13,6 +13,22 @@ const origin="https://api.binance.com";
 const PATHS={permissions:"/sapi/v1/account/apiRestrictions",networks:"/sapi/v1/capital/config/getall",
  addresses:"/sapi/v1/capital/deposit/address/list",history:"/sapi/v1/capital/deposit/hisrec"} as const;
 type Path=keyof typeof PATHS;
+type FailureKind="invalid-credential-format"|"key-ip-or-permission-rejected"|"signature-rejected"|"timestamp-rejected"|"region-restricted"|"access-blocked"|"rate-limited"|"provider-unavailable"|"unexpected-response"|"transport-failed"|"not-strictly-read-only";
+class BinanceProbeFailure extends Error {
+ constructor(readonly kind:FailureKind,readonly endpoint?:Path){super("Binance read-only: "+kind);}
+}
+function responseFailure(status:number,body:unknown):FailureKind{
+ const code=obj(body)?.code;
+ if(status===451)return "region-restricted";
+ if(status===429||status===418)return "rate-limited";
+ if(code===-2014)return "invalid-credential-format";
+ if(code===-2015||code===-1002)return "key-ip-or-permission-rejected";
+ if(code===-1022)return "signature-rejected";
+ if(code===-1021)return "timestamp-rejected";
+ if(status===401||status===403)return "access-blocked";
+ if(status>=500)return "provider-unavailable";
+ return "unexpected-response";
+}
 
 export function isReadOnlyBinanceKey(input:unknown):boolean{
  const p=obj(input);
@@ -50,26 +66,31 @@ export function verifiedBinanceCredit(rows:unknown,expected:{asset:Asset;recipie
  * Never expose secret, signature, URL, balances, addresses or raw provider errors. */
 export class BinanceReadOnlyClient {
  constructor(private readonly apiKey:string,private readonly secret:string){
-   if(!/^[A-Za-z0-9_-]{16,256}$/.test(apiKey)||!/^[A-Za-z0-9_-]{16,256}$/.test(secret))throw new Error("Binance read-only configuration invalid");
+   if(!/^[A-Za-z0-9_-]{16,256}$/.test(apiKey)||!/^[A-Za-z0-9_-]{16,256}$/.test(secret))throw new BinanceProbeFailure("invalid-credential-format");
  }
  private async get(path:Path,params:Record<string,string>={}):Promise<unknown>{
    const query=new URLSearchParams({...params,timestamp:String(Date.now()),recvWindow:"5000"});
    const sig=createHmac("sha256",this.secret).update(query.toString()).digest("hex");
    try{
      const response=await fetch(origin+PATHS[path]+"?"+query.toString()+"&signature="+sig,{method:"GET",headers:{"X-MBX-APIKEY":this.apiKey},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(10000)});
-     if(!response.ok)throw new Error("HTTP error");
-     const result:unknown=await response.json();
-     if(obj(result)?.code!==undefined)throw new Error("API error");
+     let result:unknown;
+     try{result=await response.json();}catch{
+       throw new BinanceProbeFailure(responseFailure(response.status,null),path);
+     }
+     if(!response.ok||obj(result)?.code!==undefined)throw new BinanceProbeFailure(responseFailure(response.status,result),path);
      return result;
-   }catch{throw new Error("Binance read-only request failed");}
+   }catch(error){
+     if(error instanceof BinanceProbeFailure)throw error;
+     throw new BinanceProbeFailure("transport-failed",path);
+   }
  }
  async verifyPermissions():Promise<void>{
-   if(!isReadOnlyBinanceKey(await this.get("permissions")))throw new Error("Binance API key is not strictly read-only");
+   if(!isReadOnlyBinanceKey(await this.get("permissions")))throw new BinanceProbeFailure("not-strictly-read-only","permissions");
  }
  async probe():Promise<ReadonlyArray<{asset:keyof typeof BINANCE_ASSETS;enabled:boolean;nonDefaultAddresses:number}>>{
    await this.verifyPermissions();
    const configs=await this.get("networks");
-   if(!Array.isArray(configs))throw new Error("Unrecognized Binance network response");
+   if(!Array.isArray(configs))throw new BinanceProbeFailure("unexpected-response","networks");
    const results:{asset:keyof typeof BINANCE_ASSETS;enabled:boolean;nonDefaultAddresses:number}[]=[];
    for(const [id,asset] of Object.entries(BINANCE_ASSETS) as [keyof typeof BINANCE_ASSETS,Asset][]){
      const coins=configs.map(obj).filter(r=>r?.coin===asset.coin);
@@ -81,7 +102,7 @@ export class BinanceReadOnlyClient {
      let nonDefaultAddresses=0;
      if(enabled){
        const response=await this.get("addresses",{coin:asset.coin,network:asset.network});
-       if(!Array.isArray(response))throw new Error("Unrecognized Binance address response");
+       if(!Array.isArray(response))throw new BinanceProbeFailure("unexpected-response","addresses");
        // Count candidates only; this does NOT establish that a non-default
        // address is newly generated, unused, or eligible for an order.
        const addresses=new Set<string>();
@@ -110,5 +131,10 @@ export async function probeBinanceReadOnly():Promise<void>{
    const client=new BinanceReadOnlyClient(key,secret);
    const result=await client.probe();
    for(const item of result)console.info("[binance read-only] "+item.asset+": "+(item.enabled?"deposit network and contract verified":"not verified")+", non-default address candidates="+item.nonDefaultAddresses);
- }catch{console.warn("[binance read-only] probe failed; verify read-only key, permissions, IP access and region");}
+ }catch(error){
+   // Only fixed enumerations, never a provider message, request URL, or raw error.
+   const failure=error instanceof BinanceProbeFailure?error:null;
+   console.warn("[binance read-only] probe failed: "+(failure?.kind??"unexpected-error")+
+     (failure?.endpoint?" at "+failure.endpoint:""));
+ }
 }

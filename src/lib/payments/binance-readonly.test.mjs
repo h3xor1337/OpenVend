@@ -43,3 +43,20 @@ test("probe uses only signed read-only fixed paths, filters contract and default
  assert.equal(calls.length,3);
  }finally{globalThis.fetch=original;}
 });
+
+test("Binance failures expose only fixed diagnostics, never provider message or credentials",async()=>{
+ const original=globalThis.fetch;
+ const c=new BinanceReadOnlyClient("dummy-key-1234567890","dummy-secret-1234567890");
+ try{
+  for(const [status,code,kind] of [[451,0,"region-restricted"],[401,-2015,"key-ip-or-permission-rejected"],[400,-1022,"signature-rejected"],[400,-1021,"timestamp-rejected"],[400,-2014,"invalid-credential-format"],[429,0,"rate-limited"],[503,0,"provider-unavailable"]]){
+   let calls=0;
+   globalThis.fetch=async()=>{calls++;return Response.json({code,msg:"secret-sensitive-provider-text"},{status});};
+   await assert.rejects(c.probe(),e=>e.kind===kind&&e.endpoint==="permissions"&&!e.message.includes("secret-sensitive-provider-text"));
+   assert.equal(calls,1);
+  }
+  globalThis.fetch=async()=>{throw new Error("sensitive request URL and signature");};
+  await assert.rejects(c.probe(),e=>e.kind==="transport-failed"&&!e.message.includes("signature"));
+  globalThis.fetch=async()=>Response.json({...permissions,enableWithdrawals:true});
+  await assert.rejects(c.probe(),e=>e.kind==="not-strictly-read-only");
+ }finally{globalThis.fetch=original;}
+});
