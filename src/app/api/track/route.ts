@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { recordPageView } from "@/lib/analytics";
 import { getRequestContext } from "@/lib/fraud";
-import { consumeRateLimit } from "@/lib/rate-limit";
+import { consumePublicBudget, consumeRateLimit } from "@/lib/rate-limit";
 
 const TRACK_RATE_LIMIT = 60;
 const TRACK_RATE_WINDOW_MS = 60_000;
@@ -19,6 +19,7 @@ const trackSchema = z.object({
 /** Public pageview beacon. Always answers 204 — analytics must never break the storefront. */
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (!consumePublicBudget("track")) return new Response(null, {status:204});
     const context = await getRequestContext();
     const rateLimitKey = `track:${context.ipAddress ?? "unknown"}`;
     if (!consumeRateLimit({ key: rateLimitKey, limit: TRACK_RATE_LIMIT, windowMs: TRACK_RATE_WINDOW_MS })) {
@@ -40,7 +41,7 @@ export async function POST(request: Request): Promise<Response> {
       context,
     });
   } catch (trackError) {
-    console.warn("[analytics] pageview ingestion failed", trackError);
+    console.warn("[analytics] pageview ingestion failed");
   }
   return new Response(null, { status: 204 });
 }

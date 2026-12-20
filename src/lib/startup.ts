@@ -64,6 +64,11 @@ export async function runStartupTasks(): Promise<void> {
     }).catch(()=>console.warn("[stock migration rehearsal] failed"));
   }
 
+  if (process.env.BINANCE_READONLY_PROBE_ENABLED === "true") {
+    void import("@/lib/payments/binance-readonly").then(({probeBinanceReadOnly})=>probeBinanceReadOnly())
+      .catch(()=>console.warn("[binance read-only] startup probe failed"));
+  }
+
   let lastAnalyticsPruneMs = 0;
   const cleanupTimer = setInterval(() => {
     releaseExpiredReservations()

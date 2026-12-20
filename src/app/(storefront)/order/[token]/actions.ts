@@ -3,14 +3,14 @@
 import { and, desc, eq } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
-import { consumeRateLimit } from "@/lib/rate-limit";
+import { consumePublicBudget, consumeRateLimit } from "@/lib/rate-limit";
 import { getRequestContext } from "@/lib/fraud";
 import { fetchCryptoPaymentStatus } from "@/lib/payments/nowpayments";
 import { applyNowPaymentsStatus } from "@/lib/payments/nowpayments-status";
 import { getShop } from "@/lib/shop";
+import { claimStatusPoll, STATUS_POLL_MIN_INTERVAL_MS } from "@/lib/payments/status-poll";
 
 /** Minimum spacing between upstream status polls per payment. */
-const SYNC_MIN_INTERVAL_MS = 10_000;
 const SYNC_RATE_LIMIT = 30;
 const SYNC_RATE_WINDOW_MS = 60_000;
 
@@ -20,6 +20,7 @@ const SYNC_RATE_WINDOW_MS = 60_000;
  * is unreachable (local development, misconfigured reverse proxies).
  */
 export async function syncCryptoPaymentStatus(accessToken: string): Promise<void> {
+  if (!/^[A-Za-z0-9_-]{32}$/.test(accessToken) || !consumePublicBudget("ordersync")) return;
   const context = await getRequestContext();
   // Throttled per IP and per order token; IP alone is spoofable via headers.
   const ipLimitOk = consumeRateLimit({
@@ -52,14 +53,11 @@ export async function syncCryptoPaymentStatus(accessToken: string): Promise<void
   if (!payment) {
     return;
   }
-  if (Date.now() - payment.updatedAt.getTime() < SYNC_MIN_INTERVAL_MS) {
+  if (Date.now() - payment.updatedAt.getTime() < STATUS_POLL_MIN_INTERVAL_MS) {
     return;
   }
   // Touch the row first so concurrent refreshes don't stampede the API.
-  await db
-    .update(schema.payments)
-    .set({ updatedAt: new Date() })
-    .where(eq(schema.payments.id, payment.id));
+  if (!await claimStatusPoll(payment.id)) return;
 
   const shop = await getShop();
   if (!shop) {

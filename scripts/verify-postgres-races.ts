@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq } from "drizzle-orm";
 import { schema } from "../src/lib/db";
 import { importVariantStock } from "../src/lib/stock-import";
+import { claimStatusPoll } from "../src/lib/payments/status-poll";
 import { CheckoutError, createPendingOrder, finalizeOrderPaid, releaseExpiredReservations, getOrderByAccessToken } from "../src/lib/orders";
 
 async function main() {
@@ -79,7 +80,11 @@ async function main() {
     const paymentRace=await Promise.allSettled([db.insert(schema.payments).values({...payment,orderId:order.id}),db.insert(schema.payments).values({...payment,orderId:replacement.id})]);
     assert.equal(paymentRace.filter(r=>r.status==="fulfilled").length,1);
     assert.equal(paymentRace.filter(r=>r.status==="rejected").length,1);
-    console.log("PASS concurrent stock import and duplicate payment identity");
+    const pollPayment=(await db.select().from(schema.payments).where(eq(schema.payments.externalId,payment.externalId)))[0]!;
+    await db.update(schema.payments).set({updatedAt:new Date(0)}).where(eq(schema.payments.id,pollPayment.id));
+    const slots=await Promise.all(Array.from({length:6},()=>claimStatusPoll(pollPayment.id)));
+    assert.equal(slots.filter(Boolean).length,1);
+    console.log("PASS concurrent stock import, duplicate payment identity, atomic provider polling slot");
     console.log("PASS independent PostgreSQL connections, SKIP LOCKED, competing checkouts, concurrent fulfillment replay and late payment isolation");
     if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY,
       "\n## PostgreSQL concurrency\n\nPASS: independent connections, locked-stock rejection, six simultaneous checkouts, six simultaneous fulfillment attempts, late settlement vs replacement reservation. Dummy stock only; no real provider calls.\n");

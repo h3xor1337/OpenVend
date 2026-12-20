@@ -20,7 +20,7 @@ import { createCryptoPayment, listMerchantCoins } from "@/lib/payments/nowpaymen
 import { orderUrl, PaymentError } from "@/lib/payments/provider";
 import { createEmbeddedStripeCheckout } from "@/lib/payments/stripe";
 import { GLOBAL_MAX_QUANTITY, quantityBounds } from "@/lib/products";
-import { consumeRateLimit } from "@/lib/rate-limit";
+import { consumePublicBudget, consumeRateLimit } from "@/lib/rate-limit";
 import { getShop } from "@/lib/shop";
 
 const MAX_QUANTITY_PER_ORDER = GLOBAL_MAX_QUANTITY;
@@ -70,7 +70,7 @@ export async function previewCoupon(
   const context = await getRequestContext();
   const rateLimitKey = `coupon:${context.ipAddress ?? "unknown"}`;
   if (
-    !consumeRateLimit({ key: rateLimitKey, limit: COUPON_PREVIEW_RATE_LIMIT, windowMs: CHECKOUT_RATE_WINDOW_MS })
+    !consumePublicBudget("coupon") || !consumeRateLimit({ key: rateLimitKey, limit: COUPON_PREVIEW_RATE_LIMIT, windowMs: CHECKOUT_RATE_WINDOW_MS })
   ) {
     return { error: "Too many attempts — wait a minute and try again.", code: null, discountCents: 0, totalCents: 0 };
   }
@@ -107,6 +107,7 @@ function checkoutFailure(message: string): StartCheckoutResult {
 }
 
 export async function startCheckout(rawInput: unknown): Promise<StartCheckoutResult> {
+  if (!consumePublicBudget("checkout")) return checkoutFailure("Shop is busy. Try again in a minute.");
   const parsed = checkoutSchema.safeParse(rawInput);
   if (!parsed.success) {
     return checkoutFailure(parsed.error.issues[0]?.message ?? "Invalid checkout details");
@@ -318,7 +319,7 @@ export async function listCryptoCurrencies(): Promise<{
 }> {
   const context = await getRequestContext();
   const rateLimitKey = `coins:${context.ipAddress ?? "unknown"}`;
-  if (!consumeRateLimit({ key: rateLimitKey, limit: COIN_LIST_RATE_LIMIT, windowMs: CHECKOUT_RATE_WINDOW_MS })) {
+  if (!consumePublicBudget("coins") || !consumeRateLimit({ key: rateLimitKey, limit: COIN_LIST_RATE_LIMIT, windowMs: CHECKOUT_RATE_WINDOW_MS })) {
     return { error: "Too many attempts — wait a minute and try again.", coins: [] };
   }
 
